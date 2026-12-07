@@ -113,6 +113,9 @@ export function AuthProvider({ children }) {
   const isVendor = user?.role === "vendor";
   const isIsp = user?.role === "isp";
   const isOrgAdmin = user?.role === "org_admin";
+  // Tenant operators manage their own organization's staff and alert routing;
+  // platform-wide directories stay with the platform administrators.
+  const canManageUsers = isAdmin || isOrgAdmin || isVendor || isIsp;
 
   return (
     <AuthContext.Provider
@@ -126,7 +129,7 @@ export function AuthProvider({ children }) {
         isVendor,
         isIsp,
         isOrgAdmin,
-        canManageUsers: isAdmin || isOrgAdmin,
+        canManageUsers,
         isAssistant: ASSISTANT_ROLES.includes(user?.role),
         roleLabel: ROLE_LABELS[user?.role] || "Operator",
         orgName: user?.orgName || null,

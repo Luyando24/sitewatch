@@ -145,7 +145,7 @@ Login is handled by **Supabase Auth**. Authorization roles live in `app_metadata
 |---------------|---------------------------------------------------------------|
 | `super_admin` | Every tower on the platform, across all vendor and ISP organizations, plus Admin Demo Panel + `/api/admin` endpoints |
 | `admin` | Its own organization's towers (the platform organization when no org is attached) + Admin Demo Panel + `/api/admin` endpoints |
-| `vendor` / `isp` / `org_admin` | Towers their organization owns (vendors) or rents (ISPs) |
+| `vendor` / `isp` / `org_admin` | Towers their organization owns (vendors) or rents (ISPs); their own organization's users and alert-routing addresses |
 | `operator` | Its organization's towers, dashboard only |
 
 Create or reset the super admin at any time:

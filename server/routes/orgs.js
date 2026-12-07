@@ -30,8 +30,13 @@ async function uniqueOrgId(name) {
   return `${base}_${crypto.randomBytes(4).toString("hex")}`;
 }
 
+const TENANT_MANAGER_ROLES = ["org_admin", "vendor", "isp"];
+
 function canManageOrgAlerts(auth, orgId) {
-  return PLATFORM_MANAGERS.includes(auth.role) || (auth.role === "org_admin" && auth.orgId === orgId);
+  return (
+    PLATFORM_MANAGERS.includes(auth.role) ||
+    (TENANT_MANAGER_ROLES.includes(auth.role) && auth.orgId === orgId)
+  );
 }
 
 function isMissingAlertColumn(error) {

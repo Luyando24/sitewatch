@@ -4,7 +4,7 @@
  * Authorization (server-enforced, roles from app_metadata):
  *   super_admin          : every user; may modify platform administrators
  *   admin                : every user; may not modify platform administrators
- *   org_admin            : only users of their own organization
+ *   org_admin/vendor/isp : only users of their own organization
  *
  * Self-service roles never include super_admin or the legacy operator role.
  */
@@ -16,7 +16,7 @@ const { isValidOrgRole } = require("../lib/org-roles");
 
 const router = express.Router();
 
-const MANAGER_ROLES = ["super_admin", "admin", "org_admin"];
+const MANAGER_ROLES = ["super_admin", "admin", "org_admin", "vendor", "isp"];
 const PROTECTED_ROLES = ["super_admin", "operator"];
 const BAN_DURATION = "876000h"; // ~100 years; "none" lifts the ban
 
@@ -59,7 +59,7 @@ router.use(requireAuth, (req, res, next) => {
   if (!MANAGER_ROLES.includes(req.auth.role)) {
     return res.status(403).json({ error: "User management requires an administrator role" });
   }
-  if (req.auth.role === "org_admin" && !req.auth.orgId) {
+  if (!isPlatformManager(req.auth) && !req.auth.orgId) {
     return res.status(403).json({ error: "This account is not attached to an organization" });
   }
   next();

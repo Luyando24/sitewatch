@@ -120,7 +120,7 @@ const getIcon = (label) => {
 };
 
 export default function Layout() {
-  const { user, logout, isAdmin, isOrgAdmin, isIsp, isAssistant, roleLabel, orgName } = useAuth();
+  const { user, logout, isAdmin, isIsp, isAssistant, canManageUsers, roleLabel, orgName } = useAuth();
   const navigate = useNavigate();
   const { connected, on } = useSocket();
   const [alertCount, setAlertCount] = useState(0);
@@ -232,7 +232,7 @@ export default function Layout() {
           )
         )}
 
-        {(isAdmin || isOrgAdmin) && (
+        {canManageUsers && (
           <div className="mt-2 pt-2 border-t border-slate-100 space-y-0.5">
             <NavLink
               to="/dashboard/users"
