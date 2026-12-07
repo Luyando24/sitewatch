@@ -9,6 +9,7 @@ const ALERT_LABELS = {
   fire_smoke: "Smoke detected",
   flooding: "Flooding",
   flood_watch: "Flood risk",
+  weather_alert: "Weather warning",
 };
 
 export function alertLabel(type = "") {

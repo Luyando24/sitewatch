@@ -16,6 +16,7 @@ const ENV_ALERT_TYPES = new Set([
   "equipment_fault",
   "flooding",
   "flood_watch",
+  "weather_alert",
 ]);
 
 const TREND_LABEL = { rising: "Rising", falling: "Falling", steady: "Steady" };
@@ -41,18 +42,20 @@ export default function Environment() {
   const [waterData, setWaterData] = useState([]);
   const [liveMetrics, setLiveMetrics] = useState({});
   const [envAlerts, setEnvAlerts] = useState([]);
+  const [floodRow, setFloodRow] = useState(null);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
 
   const load = async () => {
     setLoading(true);
     try {
-      const [tempR, humR, waterR, latest, alerts] = await Promise.all([
+      const [tempR, humR, waterR, latest, alerts, risk] = await Promise.all([
         api.getReadings({ site_id: selectedSite, category: "environment", metric: "temperature", limit: 50 }),
         api.getReadings({ site_id: selectedSite, category: "environment", metric: "humidity", limit: 50 }),
         api.getReadings({ site_id: selectedSite, category: "environment", metric: "water_level", limit: 50 }),
         api.getLatest(selectedSite),
         api.getAlerts({ limit: 40 }),
+        api.getFloodRisk(),
       ]);
 
       setTempData([...tempR].reverse().map((r) => ({
@@ -72,6 +75,7 @@ export default function Environment() {
       latest.forEach((r) => { lm[`${r.category}:${r.metric}`] = r.value; });
       setLiveMetrics(lm);
       setEnvAlerts((alerts || []).filter((a) => ENV_ALERT_TYPES.has(a.type)));
+      setFloodRow((risk || []).find((r) => r.site_id === selectedSite) || null);
     } catch (err) {
       console.error(err);
     } finally {
@@ -81,6 +85,7 @@ export default function Environment() {
 
   useEffect(() => {
     load();
+    const refresh = setInterval(load, 5 * 60 * 1000);
     on("reading", ({ siteId, category, metric, value }) => {
       if (siteId !== selectedSite) return;
       setLiveMetrics((prev) => ({ ...prev, [`${category}:${metric}`]: value }));
@@ -97,6 +102,7 @@ export default function Environment() {
         setWaterData((prev) => [...prev.slice(-49), { time, water: +value.toFixed(1) }]);
       }
     });
+    return () => clearInterval(refresh);
   }, [selectedSite]);
 
   const temp = liveMetrics["environment:temperature"] || 0;
@@ -112,6 +118,11 @@ export default function Environment() {
   const trend = floodTrend(waterData.map((d) => d.water));
   const hasFloodFeed =
     liveMetrics["environment:water_level"] !== undefined || liveMetrics["environment:rainfall"] !== undefined;
+  const forecast = floodRow?.weather || null;
+  const predicted =
+    floodRow?.predicted_level && floodRow.predicted_level !== floodRow.level
+      ? floodRow.predicted_level
+      : null;
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
@@ -192,7 +203,7 @@ export default function Environment() {
         <div className="card-header">
           <div>
             <h3 className="card-title">Flood risk</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Water level and rainfall at {selectedSite}</p>
+            <p className="text-xs text-slate-500 mt-0.5">Water level, rainfall and forecast at {selectedSite}</p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
             <span className={`status-lamp ${floodMeta.lamp}`} />
@@ -200,7 +211,7 @@ export default function Environment() {
             <span className="font-mono tabular-nums text-slate-400">{flood.score}/100</span>
           </span>
         </div>
-        <div className="card-body grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="card-body grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
           <div>
             <p className="text-xs font-medium text-slate-500">Water level</p>
             <p className={`text-2xl font-medium mt-1 tabular-nums ${floodMeta.value}`}>
@@ -218,6 +229,29 @@ export default function Environment() {
             <p className="text-[11px] text-slate-400 mt-0.5">
               {rainfall >= 40 ? "Torrential" : rainfall >= 20 ? "Heavy" : rainfall >= 5 ? "Moderate" : "Light or none"}
             </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-slate-500">Forecast</p>
+            {forecast ? (
+              <>
+                <p className="text-2xl font-medium mt-1 tabular-nums text-slate-900">
+                  {forecast.rain_next_6h_mm.toFixed(1)}
+                  <span className="text-sm font-normal text-slate-500"> mm / 6h</span>
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5 capitalize">
+                  {forecast.description || forecast.condition}
+                  {forecast.thunderstorm ? " · thunderstorms" : ""}
+                </p>
+                {predicted && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mt-1.5">
+                    <span className={`status-lamp ${FLOOD_META[predicted].lamp}`} />
+                    Predicted {FLOOD_META[predicted].label.toLowerCase()}
+                  </span>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-slate-400 mt-1.5">Weather feed unavailable</p>
+            )}
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500">Connectivity impact</p>

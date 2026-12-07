@@ -1,0 +1,30 @@
+# Fly.io config for SiteWatch 360 (API + simulator).
+# `app` must be globally unique — change it to the name you chose.
+app = "sitewatch360-api"
+primary_region = "jnb" # Johannesburg, closest to Zambia
+
+[build]
+
+[env]
+  NODE_ENV = "production"
+  PORT = "8080"
+  PUBLISH_INTERVAL_MS = "8000"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep loops + sockets alive; never scale past one machine (in-memory state).
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "15s"
+  method = "GET"
+  path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

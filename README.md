@@ -51,6 +51,16 @@ ASSISTANT_AI_MODEL_FALLBACK=allam-2-7b
 
 Both keys are server-side only. When they are missing or a provider is down, `/api/assistant` returns a rule-based summary built from the same telemetry, so the page keeps working. The assistant is read-only: it cannot change configuration or restart devices.
 
+### Weather forecasts for flood detection (optional)
+
+Flood risk combines on-site water level and rainfall with an OpenWeather forecast for each tower coordinate. A free OpenWeather key is enough (5-day / 3-hour forecast):
+
+```
+OPENWEATHER_API_KEY=...
+```
+
+The server polls every 15 minutes and caches results for 10 minutes. Forecast rain extends the flood-risk window on the Dashboard and Environment pages, raises `weather_alert` warnings when heavy rain or thunderstorms are due, and feeds the assistant's risk factors. Without the key, flood scoring stays telemetry-only and the app runs unchanged.
+
 Access is role-based. `super_admin` and `admin` see every tower; `vendor` sees towers their organisation owns; `isp` sees towers where they have active tenancy and is guided to escalate physical fixes to the tower operator. The legacy `operator` role, which is not part of the multi-tenant model, has no access to the assistant: the API returns `403` and the nav entry is hidden. All requests are scoped to the caller's towers.
 
 ### 2. Configure the database

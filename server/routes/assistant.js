@@ -12,6 +12,7 @@ const { requireAuth } = require("../auth");
 const exa = require("../assistant/exa");
 const llm = require("../assistant/llm");
 const context = require("../assistant/context");
+const weather = require("../lib/weather");
 
 const router = express.Router();
 
@@ -100,6 +101,7 @@ router.get("/status", (req, res) => {
     },
     ai_configured: llm.isConfigured(),
     references_configured: exa.isConfigured(),
+    weather_configured: weather.isConfigured(),
     read_only: true,
   });
 });

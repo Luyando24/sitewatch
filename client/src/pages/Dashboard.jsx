@@ -8,6 +8,13 @@ import { PieChart, Pie, Cell } from "recharts";
 
 const SEVERITY_COLOR = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#3b82f6" };
 const STATUS_COLORS = ["#10b981", "#f59e0b", "#ef4444"];
+const LEVEL_RANK = { normal: 0, watch: 1, warning: 2, critical: 3 };
+
+function effectiveLevel(row) {
+  return (LEVEL_RANK[row.predicted_level] || 0) > (LEVEL_RANK[row.level] || 0)
+    ? row.predicted_level
+    : row.level;
+}
 
 function KPICard({ label, value, sub, tone }) {
   return (
@@ -60,9 +67,23 @@ export default function Dashboard() {
           .map((f) => {
             if (f.site_id !== siteId) return f;
             const next = { ...f, [metric]: value };
-            return { ...next, ...assessFlood({ waterLevel: next.water_level, rainfall: next.rainfall }) };
+            const current = assessFlood({ waterLevel: next.water_level, rainfall: next.rainfall });
+            const predicted = assessFlood({
+              waterLevel: next.water_level,
+              rainfall: Math.max(Number(next.rainfall) || 0, Number(next.forecast_rate_mm_h) || 0),
+            });
+            return {
+              ...next,
+              ...current,
+              predicted_level: predicted.level,
+              predicted_score: predicted.score,
+            };
           })
-          .sort((a, b) => b.score - a.score || a.site_id.localeCompare(b.site_id))
+          .sort(
+            (a, b) =>
+              Math.max(b.score, b.predicted_score) - Math.max(a.score, a.predicted_score) ||
+              a.site_id.localeCompare(b.site_id)
+          )
       );
     });
   }, []);
@@ -79,7 +100,7 @@ export default function Dashboard() {
   const degraded = exec?.sites_degraded || 0;
   const down = exec?.sites_down || 0;
   const critical = exec?.critical_alerts || 0;
-  const floodAtRisk = floodRisk.filter((f) => f.level !== "normal").length;
+  const floodAtRisk = floodRisk.filter((f) => effectiveLevel(f) !== "normal").length;
 
   const statusData = [
     { name: "Up", value: up },
@@ -229,7 +250,8 @@ export default function Dashboard() {
         {floodRisk.length > 0 && (
           <div className="divide-y divide-slate-100">
             {floodRisk.map((f) => {
-              const meta = FLOOD_META[f.level];
+              const level = effectiveLevel(f);
+              const meta = FLOOD_META[level];
               return (
                 <div key={f.site_id} className="flex items-center gap-3 px-4 py-2.5">
                   <span className={`status-lamp ${meta.lamp}`} />
@@ -240,9 +262,13 @@ export default function Dashboard() {
                       · water {f.water_level == null ? "—" : `${f.water_level.toFixed(1)} cm`}
                       {" · rain "}
                       {f.rainfall == null ? "—" : `${f.rainfall.toFixed(1)} mm/h`}
+                      {f.weather ? ` · 6h ${f.weather.rain_next_6h_mm.toFixed(1)} mm` : ""}
                     </span>
                   </div>
-                  <span className={`text-xs font-medium ${meta.text}`}>{meta.label}</span>
+                  <span className={`text-xs font-medium ${meta.text}`}>
+                    {meta.label}
+                    {level !== f.level ? " (forecast)" : ""}
+                  </span>
                 </div>
               );
             })}

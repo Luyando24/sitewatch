@@ -4,6 +4,7 @@ const { checkThresholds } = require("../alerts");
 const { requireAuth, canAccessSite } = require("../auth");
 const { emitToSite } = require("../broadcast");
 const { assessFlood, trendFrom } = require("../lib/flood");
+const { forecastsForSites } = require("../lib/weather");
 const router = express.Router();
 
 // Memory store for previous diesel levels to detect theft anomalies
@@ -73,7 +74,7 @@ router.get("/flood-risk", requireAuth, async (req, res) => {
     const siteIds = req.auth.siteIds;
     if (siteIds !== null && siteIds.length === 0) return res.json([]);
 
-    let siteQuery = db.from("sites").select("id, name").order("id");
+    let siteQuery = db.from("sites").select("id, name, latitude, longitude").order("id");
     if (siteIds !== null) siteQuery = siteQuery.in("id", siteIds);
     const { data: sites, error: sitesError } = await siteQuery;
     if (sitesError) return res.status(500).json({ error: sitesError.message });
@@ -99,6 +100,7 @@ router.get("/flood-risk", requireAuth, async (req, res) => {
     });
 
     const now = Date.now();
+    const forecasts = await forecastsForSites(sites);
     const rows = sites.map((site) => {
       const rain = series.get(`${site.id}|rainfall`) || [];
       const water = series.get(`${site.id}|water_level`) || [];
@@ -107,6 +109,17 @@ router.get("/flood-risk", requireAuth, async (req, res) => {
       const waterLevel = latestWater ? Number(latestWater.value) : null;
       const rainfall = latestRain ? Number(latestRain.value) : null;
       const { level, score } = assessFlood({ waterLevel, rainfall });
+
+      // Weather forecast extends the risk window: heavy rain that has not
+      // reached the site yet still predicts flooding within the next hours.
+      const weather = forecasts[site.id] || null;
+      const forecastRate = weather
+        ? Math.max(Number(weather.max_rate_mm_h) || 0, (Number(weather.rain_next_6h_mm) || 0) / 6)
+        : 0;
+      const predicted = assessFlood({
+        waterLevel,
+        rainfall: Math.max(Number(rainfall) || 0, forecastRate),
+      });
 
       const reportedAt =
         [latestWater?.timestamp, latestRain?.timestamp].filter(Boolean).sort().pop() || null;
@@ -119,13 +132,21 @@ router.get("/flood-risk", requireAuth, async (req, res) => {
         rainfall,
         level,
         score,
+        predicted_level: predicted.level,
+        predicted_score: predicted.score,
+        forecast_rate_mm_h: Math.round(forecastRate * 10) / 10,
+        weather,
         trend: trendFrom(water.slice(0, 10).reverse().map((r) => Number(r.value))),
         reported_at: reportedAt,
         stale: ageMinutes === null || ageMinutes > 15,
       };
     });
 
-    rows.sort((a, b) => b.score - a.score || a.site_id.localeCompare(b.site_id));
+    rows.sort(
+      (a, b) =>
+        Math.max(b.score, b.predicted_score) - Math.max(a.score, a.predicted_score) ||
+        a.site_id.localeCompare(b.site_id)
+    );
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

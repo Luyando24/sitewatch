@@ -8,6 +8,7 @@
  */
 const db = require("../db");
 const { assessFlood } = require("../lib/flood");
+const { getSiteForecast } = require("../lib/weather");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_MS = 60 * 1000;
@@ -29,6 +30,7 @@ const PATTERN_ALERT_TYPES = new Set([
   "maintenance_due",
   "flooding",
   "flood_watch",
+  "weather_alert",
 ]);
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 const POWER_LABELS = { 1: "grid", 2: "solar", 3: "generator" };
@@ -45,6 +47,7 @@ const ALERT_LABELS = {
   maintenance_due: "Maintenance due",
   flooding: "Flooding",
   flood_watch: "Flood risk",
+  weather_alert: "Weather warning",
 };
 
 const datasetCache = new Map();
@@ -240,6 +243,7 @@ async function loadSiteTelemetry(site) {
     faultSeries,
     intrusionSeries,
     runtimeDay,
+    weatherForecast,
   ] = await Promise.all([
     loadSnapshot(site.id),
     pullSeries(site.id, "power", "power_source", 700),
@@ -253,6 +257,7 @@ async function loadSiteTelemetry(site) {
     pullSeries(site.id, "environment", "equipment_fault", 160),
     pullSeries(site.id, "security", "intrusion", 160),
     pullWindow(site.id, "fuel", "generator_runtime", DAY_MS, 30 * MIN_MS),
+    getSiteForecast(site),
   ]);
 
   return {
@@ -270,6 +275,7 @@ async function loadSiteTelemetry(site) {
     faultSeries,
     intrusionSeries,
     runtimeDay,
+    weather: weatherForecast,
     freshnessMin: newestTimestamp(snapshot) ? minutesSince(newestTimestamp(snapshot)) : null,
   };
 }
@@ -293,6 +299,7 @@ function dominantHeadline(site, factors, diesel) {
     generator_service: `Generator service window reached at ${site.id}`,
     thermal: `Heat and smoke risk at ${site.id}`,
     flood: `Flood risk at ${site.id}`,
+    weather: `Forecast rain threatens ${site.id}`,
     security: `Security event detected at ${site.id}`,
     equipment_fault: `Repeated equipment faults at ${site.id}`,
     availability: `${site.id} is ${site.status}`,
@@ -342,6 +349,8 @@ function analyseSite(telemetry, activeAlerts, historyAlerts) {
     waterNow !== null || rainNow !== null
       ? assessFlood({ waterLevel: waterNow ?? 0, rainfall: rainNow ?? 0 })
       : null;
+  const forecast = telemetry.weather;
+  const forecastRain = forecast ? num(forecast.rain_next_6h_mm) : null;
 
   const readingAge = (category, metric) => {
     const row = latest[`${category}:${metric}`];
@@ -572,6 +581,19 @@ function analyseSite(telemetry, activeAlerts, historyAlerts) {
     );
   }
 
+  if (forecast && forecastRain !== null && forecastRain >= 20) {
+    const severe = forecastRain >= 40 || (forecast.thunderstorm && forecastRain >= 25);
+    add(
+      "weather",
+      "Forecast rain",
+      severe ? 14 : 7,
+      `${round(forecastRain)} mm forecast in the next 6h${
+        forecast.thunderstorm ? " with thunderstorms" : ""
+      } (${forecast.description || forecast.condition})`,
+      "Pre-stage drainage checks and pump/generator readiness before the rain arrives; protect the power cabinet and backhaul links."
+    );
+  }
+
   if (telemetry.freshnessMin !== null && telemetry.freshnessMin > 60) {
     add(
       "telemetry",
@@ -614,6 +636,8 @@ function analyseSite(telemetry, activeAlerts, historyAlerts) {
       water_level_cm: waterNow !== null ? round(waterNow) : null,
       rainfall_mm_h: rainNow !== null ? round(rainNow) : null,
       flood_risk: flood?.level || null,
+      rain_forecast_6h_mm: forecastRain === null ? null : round(forecastRain),
+      forecast_condition: forecast?.condition || null,
       active_alerts: activeAlerts.length,
       latest_reading_age_min: telemetry.freshnessMin,
     },
@@ -942,6 +966,7 @@ function describeSnapshot(risk, telemetry) {
   if (risk.observed.smoke_ppm !== null) parts.push(`smoke ${risk.observed.smoke_ppm} ppm`);
   if (risk.observed.water_level_cm !== null) parts.push(`water ${risk.observed.water_level_cm} cm`);
   if (risk.observed.rainfall_mm_h !== null) parts.push(`rain ${risk.observed.rainfall_mm_h} mm/h`);
+  if (risk.observed.rain_forecast_6h_mm !== null) parts.push(`6h rain forecast ${risk.observed.rain_forecast_6h_mm} mm`);
 
   const door = get("environment", "door_open");
   if (door) parts.push(`door ${num(door.value) === 1 ? "open" : "closed"}`);

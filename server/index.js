@@ -63,4 +63,5 @@ io.on("connection", async (socket) => {
 const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
   console.log(`🚀 SiteWatch 360 server running on http://localhost:${PORT}`);
+  require("./weather-monitor").startWeatherMonitor(io);
 });

@@ -133,6 +133,12 @@ async function checkThresholds(io, siteId, category, metric, value) {
   if (recentAlerts.has(key) && now - recentAlerts.get(key) < cooldown) return;
   recentAlerts.set(key, now);
 
+  await raiseAlert(io, alert);
+}
+
+// Persist, broadcast and email an alert. Shared by threshold checks and the
+// weather monitor so both paths behave identically.
+async function raiseAlert(io, alert) {
   try {
     const { data, error } = await db
       .from("alerts")
@@ -142,17 +148,19 @@ async function checkThresholds(io, siteId, category, metric, value) {
 
     if (error) {
       console.error("Alert insert error:", error.message);
-      return;
+      return null;
     }
 
-    console.log(`🚨 [${siteId}] ${alert.severity.toUpperCase()} alert: ${alert.message}`);
+    console.log(`🚨 [${alert.site_id}] ${alert.severity.toUpperCase()} alert: ${alert.message}`);
     if (io) {
-      emitToSite(io, siteId, "alert", data);
+      emitToSite(io, alert.site_id, "alert", data);
     }
     sendAlertEmail(data);
+    return data;
   } catch (err) {
     console.error("Alert error:", err.message);
+    return null;
   }
 }
 
-module.exports = { checkThresholds };
+module.exports = { checkThresholds, raiseAlert };
