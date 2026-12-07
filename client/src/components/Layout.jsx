@@ -164,8 +164,10 @@ export default function Layout() {
     });
   }, []);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    // Wait for the session to clear so the public-only guard does not bounce
+    // back into the dashboard on the way out.
+    await logout();
     navigate("/");
   };
 

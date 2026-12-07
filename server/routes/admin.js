@@ -81,9 +81,10 @@ async function handleSingleInjection(io, siteId, category, metric, value) {
     emitToSite(io, siteId, "reading", { siteId, category, metric, value: parseFloat(value), unit: "manual", timestamp });
   }
 
-  // Update site status
+  // Update site status. Generator is tied to grid: running on any of grid,
+  // solar or generator keeps the tower up.
   if (category === "power" && metric === "power_source") {
-    const status = value === 1 ? "up" : value === 2 ? "up" : "degraded";
+    const status = [1, 2, 3].includes(Number(value)) ? "up" : "degraded";
     await db.from("sites").update({ status }).eq("id", siteId);
     if (io) emitToSite(io, siteId, "site_status", { siteId, status });
   }

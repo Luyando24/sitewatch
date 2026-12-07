@@ -241,8 +241,10 @@ router.post("/submit", async (req, res) => {
       if (io) emitToSite(io, siteId, "reading", { siteId, ...reading });
 
       // ── Update site status ────────────────────────────────────────────────
+      // Generator is tied to grid: grid, solar and generator all keep the
+      // tower up.
       if (reading.category === "power" && reading.metric === "power_source") {
-        const status = reading.value === 1 || reading.value === 2 ? "up" : "degraded";
+        const status = [1, 2, 3].includes(Number(reading.value)) ? "up" : "degraded";
         await db.from("sites").update({ status }).eq("id", siteId);
         if (io) emitToSite(io, siteId, "site_status", { siteId, status });
       }

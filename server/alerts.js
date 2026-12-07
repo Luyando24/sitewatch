@@ -16,12 +16,27 @@ const recentAlerts = new Map(); // key: `${siteId}:${type}` → last timestamp
 // (watch → warning → critical) without waiting out a single cooldown.
 const FLOOD_TYPES = new Set(["flooding", "flood_watch"]);
 
+// The source of the most recent power reading, or null if the tower has not
+// reported one yet.
+async function latestPowerSource(siteId) {
+  const { data } = await db
+    .from("readings")
+    .select("value")
+    .eq("site_id", siteId)
+    .eq("category", "power")
+    .eq("metric", "power_source")
+    .order("timestamp", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? Number(data.value) : null;
+}
+
 async function checkThresholds(io, siteId, category, metric, value) {
   const baseKey = `${siteId}:${category}:${metric}`;
   const now = Date.now();
   const cooldown = 5 * 60 * 1000; // 5-minute cooldown per alert type
 
-  let alert = null;
+  const alerts = [];
 
   // ── Power ──────────────────────────────────────────────────────────────────
   if (category === "power" && metric === "grid_voltage" && value === 0) {
@@ -31,110 +46,122 @@ async function checkThresholds(io, siteId, category, metric, value) {
   // ── Fuel ───────────────────────────────────────────────────────────────────
   if (category === "fuel" && metric === "diesel_level") {
     if (value < 10) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "low_fuel", severity: "critical",
         message: `Diesel level critically low at ${round1(value)}% — immediate refuel required`,
-      };
+      });
+      // A tank this low cannot carry the site through a mains failure, so while
+      // the generator is the live source the outage is raised as well.
+      if ((await latestPowerSource(siteId)) === 3) {
+        alerts.push({
+          site_id: siteId,
+          type: "power_outage",
+          severity: "critical",
+          message: `Generator diesel critically low at ${round1(value)}% — power outage imminent, refuel immediately`,
+        });
+      }
     } else if (value < 20) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "low_fuel", severity: "high",
         message: `Diesel level low at ${round1(value)}% — schedule refuel`,
-      };
+      });
     }
   }
 
   // Fuel theft detection: rapid drop flag (set from mqtt.js)
   if (category === "fuel" && metric === "theft_anomaly" && value === 1) {
-    alert = {
+    alerts.push({
       site_id: siteId, type: "fuel_theft", severity: "critical",
       message: `Fuel theft anomaly detected — diesel dropped faster than expected burn rate`,
-    };
+    });
   }
 
   // ── Environment ────────────────────────────────────────────────────────────
   if (category === "environment" && metric === "temperature") {
     if (value > 50) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "high_temperature", severity: "critical",
         message: `Critical temperature ${round1(value)}°C — equipment at risk`,
-      };
+      });
     } else if (value > 45) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "high_temperature", severity: "high",
         message: `High temperature ${round1(value)}°C at site`,
-      };
+      });
     }
   }
 
   if (category === "environment" && metric === "smoke" && value > 40) {
-    alert = {
+    alerts.push({
       site_id: siteId, type: "fire_smoke", severity: "critical",
       message: `Smoke/fire alert — smoke level ${round1(value)} ppm`,
-    };
+    });
   }
 
   if (category === "environment" && metric === "equipment_fault" && value === 1) {
-    alert = {
+    alerts.push({
       site_id: siteId, type: "equipment_fault", severity: "medium",
       message: `Equipment fault reported at site`,
-    };
+    });
   }
 
   // Flooding: standing water is the direct hazard, rainfall is the lead signal.
   if (category === "environment" && metric === "water_level") {
     if (value >= 30) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "flooding", severity: "critical",
         message: `Flooding at site — water level ${round1(value)} cm; power cabinets and backhaul at risk`,
-      };
+      });
     } else if (value >= 15) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "flooding", severity: "high",
         message: `Flood water rising — ${round1(value)} cm around site equipment`,
-      };
+      });
     } else if (value >= 5) {
-      alert = {
+      alerts.push({
         site_id: siteId, type: "flooding", severity: "medium",
         message: `Flood watch — water level ${round1(value)} cm at site`,
-      };
+      });
     }
   }
 
   if (category === "environment" && metric === "rainfall" && value >= 20) {
     const torrential = value >= 40;
-    alert = {
+    alerts.push({
       site_id: siteId,
       type: "flood_watch",
       severity: torrential ? "high" : "medium",
       message: torrential
         ? `Torrential rainfall ${round1(value)} mm/h — flooding likely; backhaul and grid power at risk`
         : `Heavy rainfall ${round1(value)} mm/h — monitor flood risk around the site`,
-    };
+    });
   }
 
   // ── Security ───────────────────────────────────────────────────────────────
   if (category === "security" && metric === "intrusion" && value === 1) {
-    alert = {
+    alerts.push({
       site_id: siteId, type: "intrusion", severity: "high",
       message: `Intrusion/unauthorized access detected`,
-    };
+    });
   }
 
   // ── Generator runtime (predictive maintenance) ─────────────────────────────
   if (category === "fuel" && metric === "generator_runtime" && value > 200) {
-    alert = {
+    alerts.push({
       site_id: siteId, type: "maintenance_due", severity: "medium",
       message: `Generator runtime ${value.toFixed(0)}h — service recommended (threshold: 200h)`,
-    };
+    });
   }
 
-  if (!alert) return;
+  for (const alert of alerts) {
+    const key = FLOOD_TYPES.has(alert.type)
+      ? `${baseKey}:${alert.type}:${alert.severity}`
+      : `${baseKey}:${alert.type}`;
+    if (recentAlerts.has(key) && now - recentAlerts.get(key) < cooldown) continue;
+    recentAlerts.set(key, now);
 
-  const key = FLOOD_TYPES.has(alert.type) ? `${baseKey}:${alert.severity}` : baseKey;
-  if (recentAlerts.has(key) && now - recentAlerts.get(key) < cooldown) return;
-  recentAlerts.set(key, now);
-
-  await raiseAlert(io, alert);
+    await raiseAlert(io, alert);
+  }
 }
 
 // Who hears about an alert: the tower owner and every ISP with an active

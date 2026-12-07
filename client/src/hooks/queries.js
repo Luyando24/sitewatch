@@ -17,8 +17,14 @@ export function useSitesQuery() {
   return useQuery({ queryKey: qk.sites, queryFn: () => api.getSites() });
 }
 
+// Socket events keep this fresh while connected; the interval is the safety net
+// for missed or dropped events, and the server serves it from its SWR cache.
 export function useOverviewQuery() {
-  return useQuery({ queryKey: qk.overview, queryFn: () => api.getOverview() });
+  return useQuery({
+    queryKey: qk.overview,
+    queryFn: () => api.getOverview(),
+    refetchInterval: 60 * 1000,
+  });
 }
 
 export function useEnvironmentQuery(siteId) {

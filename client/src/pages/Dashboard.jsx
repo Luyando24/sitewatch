@@ -31,10 +31,10 @@ function KPICard({ label, value, sub, tone }) {
 }
 
 export default function Dashboard() {
-  const { data, isLoading, dataUpdatedAt } = useOverviewQuery();
+  const { data, isLoading, isError, error, refetch, dataUpdatedAt } = useOverviewQuery();
   const { data: predictive = [] } = usePredictiveQuery();
   const queryClient = useQueryClient();
-  const { on } = useSocket();
+  const { on, connected } = useSocket();
 
   const exec = data?.executive;
   const sites = data?.sites || [];
@@ -81,6 +81,14 @@ export default function Dashboard() {
     });
   }, []);
 
+  // A dropped socket can miss any number of events; resync the whole payload
+  // as soon as the connection is back instead of waiting for the interval.
+  useEffect(() => {
+    if (!connected) return;
+    queryClient.invalidateQueries({ queryKey: qk.overview });
+    queryClient.invalidateQueries({ queryKey: qk.sites });
+  }, [connected, queryClient]);
+
   const acknowledgeAlert = async (id) => {
     await api.acknowledgeAlert(id);
     queryClient.setQueryData(qk.overview, (prev) =>
@@ -91,6 +99,23 @@ export default function Dashboard() {
   };
 
   if (isLoading) return <div className="p-8 text-sm text-slate-600">Loading dashboard...</div>;
+
+  // No payload at all means the request failed: showing zeros would read as a
+  // real, empty fleet, so say what happened and offer a retry instead.
+  if (!data) {
+    return (
+      <div className="p-4 sm:p-6">
+        <h1 className="page-title">Executive overview</h1>
+        <div className="card p-6 mt-5 max-w-lg">
+          <p className="text-sm text-slate-900 font-medium">Dashboard data could not be loaded</p>
+          <p className="text-xs text-slate-500 mt-1">{error?.message || "The API did not respond"}</p>
+          <button onClick={() => refetch()} className="btn-primary text-xs mt-4">
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const updated = dataUpdatedAt
     ? new Date(dataUpdatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
@@ -116,6 +141,9 @@ export default function Dashboard() {
           <h1 className="page-title">Executive overview</h1>
           <p className="page-sub">Power, fuel, security and tenancy across every site</p>
           {updated && <p className="text-[11px] text-slate-400 mt-1 tabular-nums">Updated {updated}</p>}
+          {isError && (
+            <p className="text-[11px] text-amber-600 mt-1">Could not refresh — showing the last data received</p>
+          )}
         </div>
         <Link to="/dashboard/reports" className="btn-secondary text-xs flex items-center self-start sm:self-auto">
           <svg className="w-4 h-4 mr-1 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
