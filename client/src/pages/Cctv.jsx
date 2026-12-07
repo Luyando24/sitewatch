@@ -532,14 +532,9 @@ export default function Cctv() {
 
             {isSuperAdmin && cameraError && <p className="text-xs text-red-600">{cameraError}</p>}
 
-            <p className="text-[11px] text-slate-500">
-              {isSuperAdmin
-                ? "This browser's camera is the capture source. Frames stream to tenant screens for the selected tower and are not stored on the server."
-                : "Live from the platform operator's camera. Nothing is recorded on this device."}
-            </p>
-            {isSuperAdmin && !faceApiSupported && camera === "live" && (
+            {!isSuperAdmin && (
               <p className="text-[11px] text-slate-500">
-                This browser has no face-detection API, so faces are not outlined on the feed.
+                Live from the platform operator's camera. Nothing is recorded on this device.
               </p>
             )}
           </div>

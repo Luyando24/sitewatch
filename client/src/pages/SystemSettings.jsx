@@ -88,11 +88,6 @@ export default function SystemSettings() {
               </span>
             </div>
             <div className="px-5 py-4 space-y-4">
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {source === "hardware"
-                  ? "Readings arrive from the Arduino / ESP32 devices provisioned for each tower. Manual changes in the Control Center and Demo controls are rejected while this mode is active."
-                  : "Readings come from manual changes in the Control Center and Demo controls. Device uploads are rejected until hardware is selected."}
-              </p>
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-slate-800">Active source</p>
@@ -143,11 +138,6 @@ export default function SystemSettings() {
               </span>
             </div>
             <div className="px-5 py-4 space-y-4">
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Forecast rainfall and thunderstorm warnings feed flood risk scores and the
-                Intelligence assistant. Turning this off stops all OpenWeather requests; flood risk
-                then relies on on-site sensors only.
-              </p>
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-slate-800">Use OpenWeather forecasts</p>
