@@ -24,11 +24,6 @@ export default function Login() {
     }
   };
 
-  const fillDemo = (type) => {
-    setEmail(type === "admin" ? "admin@sitewatch.io" : "operator@sitewatch.io");
-    setPassword("demo1234");
-  };
-
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
@@ -40,16 +35,6 @@ export default function Login() {
           </Link>
           <h1 className="text-xl font-bold text-gray-900">Sign in to your account</h1>
           <p className="text-sm text-gray-500 mt-1">Enter your credentials to access the platform</p>
-        </div>
-
-        {/* Quick fill buttons */}
-        <div className="flex gap-2 mb-4">
-          <button onClick={() => fillDemo("operator")} className="flex-1 text-xs py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 font-semibold transition-colors">
-            Operator Demo
-          </button>
-          <button onClick={() => fillDemo("admin")} className="flex-1 text-xs py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 font-semibold transition-colors">
-            Admin Demo
-          </button>
         </div>
 
         {/* Form */}

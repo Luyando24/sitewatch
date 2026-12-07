@@ -3,6 +3,10 @@
  * Emits alerts via the io socket for immediate frontend notification.
  */
 const db = require("./db");
+const { emitToSite } = require("./broadcast");
+const { sendAlertEmail } = require("./notifications");
+
+const round1 = (v) => Math.round(Number(v) * 10) / 10;
 
 // Track recently fired alerts to avoid flooding
 const recentAlerts = new Map(); // key: `${siteId}:${type}` → last timestamp
@@ -26,12 +30,12 @@ async function checkThresholds(io, siteId, category, metric, value) {
     if (value < 10) {
       alert = {
         site_id: siteId, type: "low_fuel", severity: "critical",
-        message: `Diesel level critically low at ${value}% — immediate refuel required`,
+        message: `Diesel level critically low at ${round1(value)}% — immediate refuel required`,
       };
     } else if (value < 20) {
       alert = {
         site_id: siteId, type: "low_fuel", severity: "high",
-        message: `Diesel level low at ${value}% — schedule refuel`,
+        message: `Diesel level low at ${round1(value)}% — schedule refuel`,
       };
     }
   }
@@ -49,12 +53,12 @@ async function checkThresholds(io, siteId, category, metric, value) {
     if (value > 50) {
       alert = {
         site_id: siteId, type: "high_temperature", severity: "critical",
-        message: `Critical temperature ${value}°C — equipment at risk`,
+        message: `Critical temperature ${round1(value)}°C — equipment at risk`,
       };
     } else if (value > 45) {
       alert = {
         site_id: siteId, type: "high_temperature", severity: "high",
-        message: `High temperature ${value}°C at site`,
+        message: `High temperature ${round1(value)}°C at site`,
       };
     }
   }
@@ -62,7 +66,7 @@ async function checkThresholds(io, siteId, category, metric, value) {
   if (category === "environment" && metric === "smoke" && value > 40) {
     alert = {
       site_id: siteId, type: "fire_smoke", severity: "critical",
-      message: `Smoke/fire alert — smoke level ${value} ppm`,
+      message: `Smoke/fire alert — smoke level ${round1(value)} ppm`,
     };
   }
 
@@ -107,8 +111,9 @@ async function checkThresholds(io, siteId, category, metric, value) {
 
     console.log(`🚨 [${siteId}] ${alert.severity.toUpperCase()} alert: ${alert.message}`);
     if (io) {
-      io.emit("alert", data);
+      emitToSite(io, siteId, "alert", data);
     }
+    sendAlertEmail(data);
   } catch (err) {
     console.error("Alert error:", err.message);
   }

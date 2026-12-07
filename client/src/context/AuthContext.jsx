@@ -1,54 +1,121 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
 
 const AuthContext = createContext(null);
 
-// Simple JWT-based auth using localStorage
-// For production: swap with Supabase Auth
+const ADMIN_ROLES = ["admin", "super_admin"];
+const ASSISTANT_ROLES = ["admin", "super_admin", "vendor", "isp"];
+
+function roleFromUser(suUser) {
+  const meta = suUser?.app_metadata || {};
+  if (meta.role) return meta.role;
+  if (Array.isArray(meta.roles) && meta.roles.length) return meta.roles[0];
+  return "operator";
+}
+
+function mapSession(session) {
+  if (!session?.user) return null;
+  const suUser = session.user;
+  const meta = suUser.app_metadata || {};
+  return {
+    id: suUser.id,
+    email: suUser.email,
+    name: suUser.user_metadata?.name || suUser.email?.split("@")[0] || "Operator",
+    role: roleFromUser(suUser),
+    orgId: meta.org_id || meta.orgId || null,
+    orgName: meta.org_name || null,
+    orgType: meta.org_type || null,
+    token: session.access_token,
+  };
+}
+
+const ROLE_LABELS = {
+  super_admin: "Platform Owner",
+  admin: "Administrator",
+  vendor: "Tower Operator",
+  isp: "ISP Operator",
+  operator: "Operator",
+};
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    // Check for stored session
-    const stored = localStorage.getItem("sw360_user");
-    if (stored) {
-      try {
-        setUser(JSON.parse(stored));
-      } catch {
-        localStorage.removeItem("sw360_user");
-      }
+  const persist = useCallback((mapped) => {
+    if (mapped) {
+      localStorage.setItem("sw360_user", JSON.stringify(mapped));
+      localStorage.setItem("sw360_token", mapped.token);
+    } else {
+      localStorage.removeItem("sw360_user");
+      localStorage.removeItem("sw360_token");
     }
-    setLoading(false);
+    setUser(mapped);
   }, []);
 
+  useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      persist(mapSession(data.session));
+      setLoading(false);
+    });
+
+    // Keep local state and the API token in sync with Supabase (incl. refreshes)
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      persist(mapSession(session));
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [persist]);
+
   const login = async (email, password) => {
-    // Demo auth — accept any credentials, role depends on email
-    // In production, call your Supabase auth endpoint
+    if (!supabase) {
+      throw new Error("Authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.");
+    }
     if (!email || !password) throw new Error("Email and password required");
 
-    const isAdmin = email.includes("admin") || email === "admin@sitewatch.io";
-    const user = {
-      id: `user_${Date.now()}`,
-      email,
-      name: email.split("@")[0].replace(/[._]/g, " "),
-      role: isAdmin ? "admin" : "operator",
-      token: `demo_token_${Date.now()}`,
-    };
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(error.message);
 
-    localStorage.setItem("sw360_user", JSON.stringify(user));
-    localStorage.setItem("sw360_token", user.token);
-    setUser(user);
-    return user;
+    const mapped = mapSession(data.session);
+    persist(mapped);
+    return mapped;
   };
 
-  const logout = () => {
-    localStorage.removeItem("sw360_user");
-    localStorage.removeItem("sw360_token");
-    setUser(null);
+  const logout = async () => {
+    if (supabase) await supabase.auth.signOut();
+    persist(null);
   };
+
+  const isAdmin = ADMIN_ROLES.includes(user?.role);
+  const isVendor = user?.role === "vendor";
+  const isIsp = user?.role === "isp";
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin: user?.role === "admin" }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        logout,
+        isAdmin,
+        isSuperAdmin: user?.role === "super_admin",
+        isVendor,
+        isIsp,
+        isAssistant: ASSISTANT_ROLES.includes(user?.role),
+        roleLabel: ROLE_LABELS[user?.role] || "Operator",
+        orgName: user?.orgName || null,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

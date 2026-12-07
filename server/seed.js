@@ -3,7 +3,7 @@
  * Injects dramatic demo readings and alerts so the dashboard has content immediately.
  * Run: npm run seed (from /server directory)
  */
-require("dotenv").config({ path: "../.env" });
+require("dotenv").config({ path: require("path").join(__dirname, "..", ".env") });
 const db = require("./db");
 
 const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
@@ -30,6 +30,51 @@ async function seed() {
     await db.from("sites").update({ name: s.name, latitude: s.latitude, longitude: s.longitude }).eq("id", s.id);
   }
   console.log("  ✅ Updated site names & coordinates for Zambia (Lusaka)");
+
+  // ── Organizations (platform / vendor / ISP) ──────────────────────────────
+  const orgs = [
+    { id: "org_platform", name: "SiteWatch 360",      type: "platform", plan: "enterprise", monthly_fee: 0 },
+    { id: "org_zambezi",  name: "Zambezi Towers Ltd", type: "vendor",   plan: "growth",     monthly_fee: 4500 },
+    { id: "org_airtel",   name: "Airtel Zambia",      type: "isp",      plan: "standard",   monthly_fee: 0 },
+    { id: "org_mtn",      name: "MTN Zambia",         type: "isp",      plan: "standard",   monthly_fee: 0 },
+    { id: "org_zamtel",   name: "Zamtel",             type: "isp",      plan: "standard",   monthly_fee: 0 },
+  ];
+  const { error: orgErr } = await db.from("organizations").upsert(orgs, { onConflict: "id" });
+  if (orgErr) console.error("  ❌ Org seed error:", orgErr.message);
+  else console.log("  ✅ Seeded organizations (platform + vendor + ISPs)");
+
+  // ── Tower ownership ──────────────────────────────────────────────────────
+  const ownership = {
+    "LSK-001": "org_platform",
+    "LSK-002": "org_platform",
+    "LSK-003": "org_platform",
+    "LSK-004": "org_zambezi",
+    "LSK-005": "org_zambezi",
+  };
+  for (const [siteId, ownerOrgId] of Object.entries(ownership)) {
+    await db.from("sites").update({ owner_org_id: ownerOrgId }).eq("id", siteId);
+  }
+  console.log("  ✅ Assigned tower ownership");
+
+  // ── ISP tenancies (rebuilt so directory shows Airtel / MTN / Zamtel) ──────
+  const tenants = [
+    { site_id: "LSK-001", tenant_name: "Airtel Zambia", equipment_type: "LTE 4G",    monthly_revenue: 85000, tenant_org_id: "org_airtel" },
+    { site_id: "LSK-001", tenant_name: "MTN Zambia",    equipment_type: "GSM 2G",    monthly_revenue: 42000, tenant_org_id: "org_mtn" },
+    { site_id: "LSK-001", tenant_name: "Zamtel",        equipment_type: "LTE 4G",    monthly_revenue: 38000, tenant_org_id: "org_zamtel" },
+    { site_id: "LSK-002", tenant_name: "Airtel Zambia", equipment_type: "LTE 4G",    monthly_revenue: 85000, tenant_org_id: "org_airtel" },
+    { site_id: "LSK-002", tenant_name: "MTN Zambia",    equipment_type: "GSM 3G",    monthly_revenue: 42000, tenant_org_id: "org_mtn" },
+    { site_id: "LSK-003", tenant_name: "Airtel Zambia", equipment_type: "5G NR",    monthly_revenue: 120000, tenant_org_id: "org_airtel" },
+    { site_id: "LSK-003", tenant_name: "MTN Zambia",    equipment_type: "LTE 4G",    monthly_revenue: 85000, tenant_org_id: "org_mtn" },
+    { site_id: "LSK-003", tenant_name: "Zamtel",        equipment_type: "Microwave", monthly_revenue: 25000, tenant_org_id: "org_zamtel" },
+    { site_id: "LSK-004", tenant_name: "Airtel Zambia", equipment_type: "LTE 4G",    monthly_revenue: 85000, tenant_org_id: "org_airtel" },
+    { site_id: "LSK-004", tenant_name: "MTN Zambia",    equipment_type: "LTE 4G",    monthly_revenue: 85000, tenant_org_id: "org_mtn" },
+    { site_id: "LSK-004", tenant_name: "Zamtel",        equipment_type: "GSM 2G",    monthly_revenue: 28000, tenant_org_id: "org_zamtel" },
+    { site_id: "LSK-005", tenant_name: "Airtel Zambia", equipment_type: "LTE 4G",    monthly_revenue: 85000, tenant_org_id: "org_airtel" },
+  ];
+  await db.from("tenants").delete().neq("id", 0);
+  const { error: tenantErr } = await db.from("tenants").insert(tenants);
+  if (tenantErr) console.error("  ❌ Tenant seed error:", tenantErr.message);
+  else console.log(`  ✅ Seeded ${tenants.length} ISP tenancies`);
 
   // ── Clear old readings/alerts for clean demo ─────────────────────────────
   await db.from("readings").delete().neq("id", 0);

@@ -1,11 +1,21 @@
 const express = require("express");
 const db = require("../db");
+const { requireAuth, canAccessSite } = require("../auth");
 const router = express.Router();
 
-// GET /api/sites — list all sites with latest readings
-router.get("/", async (req, res) => {
+// GET /api/sites — list sites the caller may see, with active alert counts
+router.get("/", requireAuth, async (req, res) => {
   try {
-    const { data: sites, error } = await db.from("sites").select("*").order("id");
+    let query = db
+      .from("sites")
+      .select("*, owner:organizations!owner_org_id(name, type)")
+      .order("id");
+    if (req.auth.siteIds !== null) {
+      if (req.auth.siteIds.length === 0) return res.json([]);
+      query = query.in("id", req.auth.siteIds);
+    }
+
+    const { data: sites, error } = await query;
     if (error) return res.status(500).json({ error: error.message });
 
     // Get active alert counts per site
@@ -32,11 +42,16 @@ router.get("/", async (req, res) => {
 });
 
 // GET /api/sites/:id — single site with latest readings snapshot
-router.get("/:id", async (req, res) => {
+router.get("/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
+    if (!canAccessSite(req.auth, id)) return res.status(403).json({ error: "Forbidden" });
 
-    const { data: site, error } = await db.from("sites").select("*").eq("id", id).single();
+    const { data: site, error } = await db
+      .from("sites")
+      .select("*, owner:organizations!owner_org_id(name, type)")
+      .eq("id", id)
+      .single();
     if (error || !site) return res.status(404).json({ error: "Site not found" });
 
     // Latest reading per metric
@@ -70,9 +85,10 @@ router.get("/:id", async (req, res) => {
 });
 
 // GET /api/sites/:id/uptime — uptime history
-router.get("/:id/uptime", async (req, res) => {
+router.get("/:id/uptime", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
+    if (!canAccessSite(req.auth, id)) return res.status(403).json({ error: "Forbidden" });
     const { days = 7 } = req.query;
     const since = new Date(Date.now() - days * 86400000).toISOString();
 

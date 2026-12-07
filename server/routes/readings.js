@@ -1,6 +1,8 @@
 const express = require("express");
 const db = require("../db");
 const { checkThresholds } = require("../alerts");
+const { requireAuth, canAccessSite } = require("../auth");
+const { emitToSite } = require("../broadcast");
 const router = express.Router();
 
 // Memory store for previous diesel levels to detect theft anomalies
@@ -8,12 +10,20 @@ const prevDiesel = {};
 const THEFT_DROP_THRESHOLD = 25;
 
 // GET /api/readings — historical readings with filters
-router.get("/", async (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   try {
     const { site_id, category, metric, from, to, limit = 500 } = req.query;
 
+    if (site_id && !canAccessSite(req.auth, site_id)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
     let query = db.from("readings").select("*").order("timestamp", { ascending: false }).limit(parseInt(limit));
 
+    if (req.auth.siteIds !== null) {
+      if (req.auth.siteIds.length === 0) return res.json([]);
+      query = query.in("site_id", req.auth.siteIds);
+    }
     if (site_id) query = query.eq("site_id", site_id);
     if (category) query = query.eq("category", category);
     if (metric) query = query.eq("metric", metric);
@@ -29,10 +39,11 @@ router.get("/", async (req, res) => {
 });
 
 // GET /api/readings/latest — latest reading per metric for a site
-router.get("/latest", async (req, res) => {
+router.get("/latest", requireAuth, async (req, res) => {
   try {
     const { site_id } = req.query;
     if (!site_id) return res.status(400).json({ error: "site_id required" });
+    if (!canAccessSite(req.auth, site_id)) return res.status(403).json({ error: "Forbidden" });
 
     const { data, error } = await db
       .from("readings")
@@ -56,10 +67,11 @@ router.get("/latest", async (req, res) => {
 });
 
 // GET /api/readings/power-source-timeline — power switching history
-router.get("/power-source-timeline", async (req, res) => {
+router.get("/power-source-timeline", requireAuth, async (req, res) => {
   try {
     const { site_id, from, to } = req.query;
     if (!site_id) return res.status(400).json({ error: "site_id required" });
+    if (!canAccessSite(req.auth, site_id)) return res.status(403).json({ error: "Forbidden" });
 
     let query = db
       .from("readings")
@@ -93,10 +105,11 @@ router.get("/power-source-timeline", async (req, res) => {
 });
 
 // GET /api/readings/power-utilization — % time on each source
-router.get("/power-utilization", async (req, res) => {
+router.get("/power-utilization", requireAuth, async (req, res) => {
   try {
     const { site_id, period = "weekly" } = req.query;
     if (!site_id) return res.status(400).json({ error: "site_id required" });
+    if (!canAccessSite(req.auth, site_id)) return res.status(403).json({ error: "Forbidden" });
 
     const daysMap = { daily: 1, weekly: 7, monthly: 30, quarterly: 90, yearly: 365 };
     const days = daysMap[period] || 7;
@@ -178,9 +191,9 @@ router.post("/submit", async (req, res) => {
     // ── Run alert logic ───────────────────────────────────────────────────────
     await checkThresholds(io, siteId, category, metric, value);
 
-    // ── Push live reading to WebSocket clients ────────────────────────────────
+    // ── Push live reading to scoped WebSocket clients ────────────────────────
     if (io) {
-      io.emit("reading", { siteId, category, metric, value, unit, timestamp });
+      emitToSite(io, siteId, "reading", { siteId, category, metric, value, unit, timestamp });
     }
 
     // ── Update site status ────────────────────────────────────────────────────
@@ -188,7 +201,7 @@ router.post("/submit", async (req, res) => {
       const status = value === 1 ? "up" : value === 2 ? "up" : "degraded";
       await db.from("sites").update({ status }).eq("id", siteId);
       if (io) {
-        io.emit("site_status", { siteId, status });
+        emitToSite(io, siteId, "site_status", { siteId, status });
       }
     }
 

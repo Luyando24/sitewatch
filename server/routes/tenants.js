@@ -1,13 +1,34 @@
 const express = require("express");
 const db = require("../db");
+const { requireAuth, canAccessSite } = require("../auth");
 const router = express.Router();
 
-// GET /api/tenants — all tenants with optional site filter
-router.get("/", async (req, res) => {
+// Apply role-based tenancy scope.
+//   isp               → only rows this ISP rents (tenant_org_id)
+//   vendor / admin    → all rows at sites they own / all sites
+function scopeTenantQuery(query, auth) {
+  if (auth.role === "isp") {
+    if (!auth.orgId) return null;
+    return query.eq("tenant_org_id", auth.orgId);
+  }
+  if (auth.siteIds !== null) {
+    if (auth.siteIds.length === 0) return null;
+    return query.in("site_id", auth.siteIds);
+  }
+  return query;
+}
+
+// GET /api/tenants — tenants visible to the caller, with optional site filter
+router.get("/", requireAuth, async (req, res) => {
   try {
     const { site_id } = req.query;
+    if (site_id && !canAccessSite(req.auth, site_id)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
 
     let query = db.from("tenants").select("*, sites(name, capacity)").eq("active", true);
+    query = scopeTenantQuery(query, req.auth);
+    if (!query) return res.json([]);
     if (site_id) query = query.eq("site_id", site_id);
 
     const { data, error } = await query.order("site_id");
@@ -18,11 +39,22 @@ router.get("/", async (req, res) => {
   }
 });
 
-// GET /api/tenants/utilization — tenancy ratio per site
-router.get("/utilization", async (req, res) => {
+// GET /api/tenants/utilization — tenancy ratio per visible site
+router.get("/utilization", requireAuth, async (req, res) => {
   try {
-    const { data: sites } = await db.from("sites").select("id, name, capacity");
-    const { data: tenants } = await db.from("tenants").select("site_id").eq("active", true);
+    const { auth } = req;
+
+    let sitesQuery = db.from("sites").select("id, name, capacity");
+    if (auth.siteIds !== null) {
+      if (auth.siteIds.length === 0) return res.json([]);
+      sitesQuery = sitesQuery.in("id", auth.siteIds);
+    }
+
+    let tenantsQuery = db.from("tenants").select("site_id").eq("active", true);
+    tenantsQuery = scopeTenantQuery(tenantsQuery, auth);
+    if (!tenantsQuery) return res.json([]);
+
+    const [{ data: sites }, { data: tenants }] = await Promise.all([sitesQuery, tenantsQuery]);
 
     const countBySite = {};
     (tenants || []).forEach((t) => {
@@ -50,14 +82,17 @@ router.get("/utilization", async (req, res) => {
   }
 });
 
-// GET /api/tenants/revenue — revenue per site
-router.get("/revenue", async (req, res) => {
+// GET /api/tenants/revenue — revenue per visible site
+router.get("/revenue", requireAuth, async (req, res) => {
   try {
-    const { data, error } = await db
+    let query = db
       .from("tenants")
       .select("site_id, monthly_revenue, sites(name)")
       .eq("active", true);
+    query = scopeTenantQuery(query, req.auth);
+    if (!query) return res.json([]);
 
+    const { data, error } = await query;
     if (error) return res.status(500).json({ error: error.message });
 
     const bySite = {};

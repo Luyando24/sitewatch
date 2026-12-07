@@ -9,7 +9,11 @@ export function useSocket() {
   const listenersRef = useRef({});
 
   useEffect(() => {
-    const socket = io(SOCKET_URL, { transports: ["websocket", "polling"] });
+    const token = localStorage.getItem("sw360_token");
+    const socket = io(SOCKET_URL, {
+      auth: token ? { token } : {},
+      transports: ["websocket", "polling"],
+    });
     socketRef.current = socket;
 
     socket.on("connect", () => setConnected(true));

@@ -6,6 +6,7 @@
   "scripts": {
     "install:all": "npm install --prefix server && npm install --prefix simulator && npm install --prefix client",
     "seed": "npm run --prefix server seed",
+    "create-admin": "node server/create-admin.js",
     "server": "npm run --prefix server dev",
     "simulator": "npm run --prefix simulator start",
     "client": "npm run --prefix client dev",

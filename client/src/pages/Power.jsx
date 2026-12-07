@@ -7,41 +7,15 @@ import {
 } from "recharts";
 
 const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
-const SOURCE_COLORS = { Grid: "#eab308", Solar: "#f59e0b", Generator: "#8b5cf6" };
+const SOURCE_COLORS = { Grid: "#eab308", Solar: "#f97316", Generator: "#475569" };
+const SOURCE_LAMP = { Grid: "bg-yellow-500", Solar: "bg-orange-500", Generator: "bg-slate-600" };
 const PERIODS = ["daily", "weekly", "monthly", "quarterly", "yearly"];
 
 function PowerSourceBadge({ source }) {
-  const colors = { Grid: "bg-yellow-50 text-yellow-700", Solar: "bg-yellow-100 text-yellow-800", Generator: "bg-purple-50 text-purple-700" };
-  
-  const getSourceIcon = (src) => {
-    const css = "w-3 h-3 text-current";
-    if (src === "Grid") {
-      return (
-        <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-        </svg>
-      );
-    } else if (src === "Solar") {
-      return (
-        <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m12.728 12.728l.707.707M12 8a4 4 0 100 8 4 4 0 000-8z" />
-        </svg>
-      );
-    } else if (src === "Generator") {
-      return (
-        <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-        </svg>
-      );
-    }
-    return null;
-  };
-
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold ${colors[source] || "bg-gray-50 text-gray-600"}`}>
-      {getSourceIcon(source)}
-      <span>{source}</span>
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+      <span className={`status-lamp ${SOURCE_LAMP[source] || "bg-slate-400"}`} />
+      {source}
     </span>
   );
 }
@@ -102,21 +76,21 @@ export default function Power() {
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Power Monitoring</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Grid, solar, and generator intelligence</p>
+          <h1 className="page-title">Power monitoring</h1>
+          <p className="page-sub">Grid, solar and generator state by site</p>
         </div>
       </div>
 
       {/* Live sources grid */}
       <div className="card">
         <div className="card-header">
-          <h3 className="text-sm font-semibold text-gray-900">Live Power Sources</h3>
-          <span className="text-xs text-gray-400 flex items-center gap-1"><span className="live-dot" /> Live</span>
+          <h3 className="card-title">Live power sources</h3>
+          <span className="text-xs text-slate-500 flex items-center gap-1.5"><span className="live-dot" /> Live</span>
         </div>
         <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
           {SITES.map((sid) => (
-            <div key={sid} className="text-center p-3 rounded-xl bg-gray-50">
-              <p className="text-xs font-semibold text-gray-600 mb-2">{sid}</p>
+            <div key={sid} className="text-center p-3 rounded-lg bg-slate-50">
+              <p className="text-xs font-medium text-slate-500 mb-2 font-mono">{sid}</p>
               <PowerSourceBadge source={liveSources[sid] || "—"} />
             </div>
           ))}
@@ -140,7 +114,7 @@ export default function Power() {
             <button
               key={p}
               onClick={() => setPeriod(p)}
-              className={`text-xs px-2.5 py-1 rounded-md font-medium capitalize transition-colors ${period === p ? "bg-[#FFCC00] text-slate-950 font-bold" : "text-gray-500 hover:bg-gray-100"}`}
+              className={`text-xs px-2.5 py-1 rounded-md font-medium capitalize transition-colors ${period === p ? "bg-[#FFCC00] text-slate-950 font-semibold" : "text-slate-500 hover:bg-slate-100"}`}
             >
               {p}
             </button>
@@ -152,26 +126,34 @@ export default function Power() {
         {/* Utilization pie */}
         <div className="card">
           <div className="card-header">
-            <h3 className="text-sm font-semibold text-gray-900">Power Utilization — {selectedSite}</h3>
-            <span className="text-xs text-gray-400 capitalize">{period}</span>
+            <h3 className="card-title">Power utilization · {selectedSite}</h3>
+            <span className="text-xs text-slate-500 capitalize">{period}</span>
           </div>
           <div className="card-body flex flex-col items-center">
             {loading ? (
-              <div className="text-sm text-gray-400 py-10">Loading...</div>
+              <div className="text-sm text-slate-500 py-10">Loading...</div>
             ) : (
               <>
-                <PieChart width={200} height={200}>
-                  <Pie data={utilization} cx={95} cy={95} outerRadius={80} dataKey="count" nameKey="source" label={({ source, pct }) => `${source} ${pct}%`} labelLine={false}>
-                    {utilization.map((u, i) => (
-                      <Cell key={i} fill={SOURCE_COLORS[u.source] || "#94a3b8"} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v, n, p) => [`${p.payload.pct}%`, p.payload.source]} />
-                </PieChart>
+                <div className="relative">
+                  <PieChart width={200} height={200}>
+                    <Pie data={utilization} cx={95} cy={95} innerRadius={62} outerRadius={84} dataKey="count" nameKey="source" stroke="none">
+                      {utilization.map((u, i) => (
+                        <Cell key={i} fill={SOURCE_COLORS[u.source] || "#94a3b8"} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(v, n, p) => [`${p.payload.pct}%`, p.payload.source]} />
+                  </PieChart>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-lg font-medium text-slate-900 tabular-nums">
+                      {utilization.find((u) => u.source === "Grid")?.pct ?? 0}<span className="text-xs text-slate-400">%</span>
+                    </span>
+                    <span className="text-[11px] text-slate-500">grid</span>
+                  </div>
+                </div>
                 <div className="flex gap-4 mt-2">
                   {utilization.map((u) => (
-                    <div key={u.source} className="flex items-center gap-1.5 text-xs text-gray-600">
-                      <div className="w-2 h-2 rounded-full" style={{ backgroundColor: SOURCE_COLORS[u.source] }} />
+                    <div key={u.source} className="flex items-center gap-1.5 text-xs text-slate-600">
+                      <span className="status-lamp" style={{ backgroundColor: SOURCE_COLORS[u.source] }} />
                       {u.source}: {u.pct}%
                     </div>
                   ))}
@@ -184,20 +166,20 @@ export default function Power() {
         {/* Power switching timeline */}
         <div className="card">
           <div className="card-header">
-            <h3 className="text-sm font-semibold text-gray-900">Switching Timeline — {selectedSite}</h3>
+            <h3 className="card-title">Switching timeline · {selectedSite}</h3>
           </div>
           <div className="card-body">
             {timeline.length === 0 ? (
-              <div className="text-sm text-gray-400 text-center py-8">No switching events found</div>
+              <div className="text-sm text-slate-500 text-center py-8">No switching events found</div>
             ) : (
               <div className="space-y-2 max-h-52 overflow-y-auto">
                 {timeline.map((event, i) => (
                   <div key={i} className="flex items-center gap-3">
-                    <div className="w-1 h-1 rounded-full bg-gray-300 flex-shrink-0 mt-1" />
+                    <span className="status-lamp bg-slate-300 flex-shrink-0" />
                     <div>
                       <div className="flex items-center gap-2">
                         <PowerSourceBadge source={event.source} />
-                        <span className="text-xs text-gray-400">
+                        <span className="text-xs text-slate-500 tabular-nums">
                           {new Date(event.timestamp).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}
                         </span>
                       </div>
@@ -213,16 +195,16 @@ export default function Power() {
       {/* Utilization bar chart across sites */}
       <div className="card">
         <div className="card-header">
-          <h3 className="text-sm font-semibold text-gray-900">Power Source Mix — {selectedSite} ({period})</h3>
+          <h3 className="card-title">Power source mix · {selectedSite} ({period})</h3>
         </div>
         <div className="card-body">
           <ResponsiveContainer width="100%" height={180}>
             <BarChart data={utilization} layout="vertical">
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-              <XAxis type="number" unit="%" tick={{ fontSize: 10, fill: "#9ca3af" }} />
-              <YAxis dataKey="source" type="category" tick={{ fontSize: 11, fill: "#6b7280" }} width={70} />
+              <XAxis type="number" unit="%" tick={{ fontSize: 10, fill: "#94a3b8" }} />
+              <YAxis dataKey="source" type="category" tick={{ fontSize: 11, fill: "#64748b" }} width={70} />
               <Tooltip formatter={(v, n, p) => [`${p.payload.pct}%`, "Utilization"]} />
-              <Bar dataKey="pct" radius={[0, 4, 4, 0]}>
+              <Bar dataKey="pct" radius={[0, 4, 4, 0]} isAnimationActive={false}>
                 {utilization.map((u, i) => (
                   <Cell key={i} fill={SOURCE_COLORS[u.source] || "#94a3b8"} />
                 ))}

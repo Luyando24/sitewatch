@@ -1,34 +1,30 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import { alertLabel, tidyMessage } from "../lib/labels";
 
 const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
 
 // Placeholder CCTV feed tiles
 function CCTVTile({ siteId, channel }) {
-  const colors = ["#1e3a5f", "#1a3a2a", "#3a1a1a", "#2a1a3a"];
-  const bg = colors[channel % colors.length];
   return (
-    <div className="rounded-xl overflow-hidden border border-gray-100 aspect-video relative" style={{ backgroundColor: bg }}>
-      <div className="absolute top-2 left-2 flex items-center gap-1.5 bg-black/50 rounded px-2 py-0.5">
-        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-        <span className="text-white text-xs font-medium">LIVE</span>
-      </div>
-      <div className="absolute bottom-2 left-2 text-white/60 text-xs font-mono">
+    <div className="rounded-lg overflow-hidden border border-slate-200 aspect-video relative bg-slate-900">
+      <span className="absolute top-2 left-2 text-[10px] font-medium text-white/70 bg-white/10 rounded px-1.5 py-0.5">
+        Sim
+      </span>
+      <div className="absolute bottom-2 left-2 text-white/60 text-[11px] font-mono">
         CAM {channel + 1} · {siteId}
       </div>
-      {/* Simulated scan lines */}
-      <div className="absolute inset-0 opacity-5" style={{
-        backgroundImage: "repeating-linear-gradient(0deg, transparent, transparent 2px, white 2px, white 4px)",
-      }} />
       <div className="absolute inset-0 flex items-center justify-center">
-        <svg className="w-10 h-10 text-white/20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+        <svg className="w-8 h-8 text-white/20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
         </svg>
       </div>
     </div>
   );
 }
+
+const SEVERITY_LAMP = { critical: "bg-red-500", high: "bg-orange-500", medium: "bg-amber-500", low: "bg-slate-400" };
 
 export default function Security() {
   const [selectedSite, setSelectedSite] = useState("LSK-001");
@@ -79,8 +75,8 @@ export default function Security() {
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Security Monitoring</h1>
-          <p className="text-sm text-gray-500 mt-0.5">CCTV, intrusion detection, and alarm management</p>
+          <h1 className="page-title">Security</h1>
+          <p className="page-sub">CCTV, intrusion detection and alarm management</p>
         </div>
         <select
           value={selectedSite}
@@ -94,10 +90,13 @@ export default function Security() {
       {/* CCTV tiles */}
       <div className="card">
         <div className="card-header">
-          <h3 className="text-sm font-semibold text-gray-900">CCTV Feeds — {selectedSite}</h3>
-          <span className="text-xs bg-red-50 text-red-600 px-2 py-0.5 rounded font-medium">4 cameras</span>
+          <h3 className="card-title">CCTV feeds · {selectedSite}</h3>
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+            <span className="status-lamp bg-slate-400" />
+            4 cameras
+          </span>
         </div>
-        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {[0, 1, 2, 3].map((i) => (
             <CCTVTile key={i} siteId={selectedSite} channel={i} />
           ))}
@@ -109,29 +108,30 @@ export default function Security() {
         {/* Active alarms */}
         <div className="card">
           <div className="card-header">
-            <h3 className="text-sm font-semibold text-gray-900">Active Alarms</h3>
+            <h3 className="card-title">Active alarms</h3>
             {activeAlerts.length > 0 && (
-              <span className="badge badge-critical">{activeAlerts.length}</span>
+              <span className="text-xs text-slate-500 tabular-nums">{activeAlerts.length} open</span>
             )}
           </div>
-          <div className="divide-y divide-gray-50">
+          <div className="divide-y divide-slate-100">
             {activeAlerts.length === 0 ? (
-              <div className="px-5 py-8 text-center text-sm text-gray-400">No active alarms</div>
+              <div className="px-5 py-8 text-center text-sm text-slate-500">No active alarms</div>
             ) : (
               activeAlerts.map((a) => (
                 <div key={a.id} className="px-4 py-3">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`badge badge-${a.severity}`}>{a.severity}</span>
-                        <span className="text-xs font-semibold text-gray-800">{a.site_id}</span>
+                        <span className={`status-lamp ${SEVERITY_LAMP[a.severity] || "bg-slate-400"}`} />
+                        <span className="text-xs font-medium text-slate-900 font-mono">{a.site_id}</span>
+                        <span className="text-[11px] text-slate-500 capitalize">{a.severity}</span>
                       </div>
-                      <p className="text-xs text-gray-600">{a.message}</p>
-                      <p className="text-xs text-gray-400 mt-1">{new Date(a.triggered_at).toLocaleString()}</p>
+                      <p className="text-xs text-slate-600">{tidyMessage(a.message)}</p>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">{new Date(a.triggered_at).toLocaleString()}</p>
                     </div>
-                    <div className="flex flex-col gap-1 flex-shrink-0">
-                      <button onClick={() => acknowledgeAlert(a.id)} className="btn-secondary text-xs py-1 px-2">Ack</button>
-                      <button onClick={() => resolveAlert(a.id)} className="btn text-xs py-1 px-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">Resolve</button>
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <button onClick={() => acknowledgeAlert(a.id)} className="text-xs text-slate-500 hover:text-slate-900">Acknowledge</button>
+                      <button onClick={() => resolveAlert(a.id)} className="text-xs font-medium text-slate-800 hover:text-slate-950">Resolve</button>
                     </div>
                   </div>
                 </div>
@@ -143,20 +143,22 @@ export default function Security() {
         {/* Acknowledged alarms */}
         <div className="card">
           <div className="card-header">
-            <h3 className="text-sm font-semibold text-gray-900">Acknowledged</h3>
+            <h3 className="card-title">Acknowledged</h3>
           </div>
-          <div className="divide-y divide-gray-50">
+          <div className="divide-y divide-slate-100">
             {acknowledgedAlerts.length === 0 ? (
-              <div className="px-5 py-8 text-center text-sm text-gray-400">None</div>
+              <div className="px-5 py-8 text-center text-sm text-slate-500">None</div>
             ) : (
               acknowledgedAlerts.map((a) => (
-                <div key={a.id} className="px-4 py-3 flex items-start gap-3 opacity-70">
-                  <span className="text-base">✓</span>
+                <div key={a.id} className="px-4 py-3 flex items-start gap-3">
+                  <svg className="w-3.5 h-3.5 text-slate-400 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
                   <div className="flex-1">
-                    <p className="text-xs font-medium text-gray-700">{a.site_id} — {a.type.replace(/_/g, " ")}</p>
-                    <p className="text-xs text-gray-400">Acked by {a.acknowledged_by}</p>
+                    <p className="text-xs font-medium text-slate-800">{a.site_id} · {alertLabel(a.type)}</p>
+                    <p className="text-xs text-slate-500">Acknowledged by {a.acknowledged_by}</p>
                   </div>
-                  <button onClick={() => resolveAlert(a.id)} className="text-xs text-emerald-600 hover:text-emerald-800">Resolve</button>
+                  <button onClick={() => resolveAlert(a.id)} className="text-xs font-medium text-slate-800 hover:text-slate-950">Resolve</button>
                 </div>
               ))
             )}
@@ -167,24 +169,21 @@ export default function Security() {
       {/* Intrusion event log */}
       <div className="card">
         <div className="card-header">
-          <h3 className="text-sm font-semibold text-gray-900">Intrusion / Motion Event Log — {selectedSite}</h3>
+          <h3 className="card-title">Intrusion events · {selectedSite}</h3>
         </div>
-        <div className="divide-y divide-gray-50">
+        <div className="divide-y divide-slate-100">
           {loading ? (
-            <div className="px-5 py-6 text-sm text-gray-400">Loading...</div>
+            <div className="px-5 py-6 text-sm text-slate-500">Loading...</div>
           ) : intrusionEvents.length === 0 ? (
-            <div className="px-5 py-8 text-center text-sm text-gray-400">No intrusion events recorded</div>
+            <div className="px-5 py-8 text-center text-sm text-slate-500">No intrusion events recorded</div>
           ) : (
             intrusionEvents.map((e, i) => (
               <div key={i} className="px-4 py-2.5 flex items-center gap-3">
-                <svg className="w-4 h-4 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                </svg>
+                <span className="status-lamp bg-amber-500" />
                 <div>
-                  <p className="text-xs font-medium text-gray-800">Intrusion detected</p>
-                  <p className="text-xs text-gray-400">{new Date(e.timestamp).toLocaleString()}</p>
+                  <p className="text-xs font-medium text-slate-800">Intrusion detected</p>
+                  <p className="text-xs text-slate-500 tabular-nums">{new Date(e.timestamp).toLocaleString()}</p>
                 </div>
-                <span className="badge badge-high ml-auto">Motion</span>
               </div>
             ))
           )}

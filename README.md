@@ -24,11 +24,51 @@ Edit `.env`:
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 SUPABASE_ANON_KEY=your-anon-key
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-key
 ```
 
-### 2. Run the DB migration
+> The client (Vite) reads `VITE_*` variables from this same repo-root `.env`; only the anon/publishable key belongs in client code. Never expose the service-role key to the browser.
 
-Copy the contents of `supabase/migrations/001_initial_schema.sql` and run it in your Supabase SQL Editor (Dashboard → SQL Editor → New query).
+Alert emails are optional and sent through [Resend](https://resend.com). Add these to `.env` to enable them:
+```
+RESEND_API_KEY=re_...
+ALERT_EMAIL_FROM=SiteWatch 360 <onboarding@resend.dev>
+ALERT_EMAIL_TO=ops@example.com
+```
+`ALERT_EMAIL_FROM` must use a domain verified in Resend; `onboarding@resend.dev` works for testing to the Resend account owner's address. When the key or recipients are unset, email sending is skipped and the app keeps running.
+
+### Network intelligence assistant (optional)
+
+The **Intelligence** page answers operational questions from the same live data the dashboards use: latest readings, 30 days of alert history and a derived event log. Risk scores, recurrence patterns and evidence are computed server-side first; the model only explains them.
+
+```
+EXA_API_KEY=...          # reuses the HELSB CRM key
+GROQ_API_KEY=...         # reuses the HELSB CRM key
+ASSISTANT_AI_MODEL=openai/gpt-oss-120b
+ASSISTANT_AI_MODEL_FALLBACK=openai/gpt-oss-20b
+```
+
+Both keys are server-side only. When they are missing or a provider is down, `/api/assistant` returns a rule-based summary built from the same telemetry, so the page keeps working. The assistant is read-only: it cannot change configuration or restart devices.
+
+Access is role-based. `super_admin` and `admin` see every tower; `vendor` sees towers their organisation owns; `isp` sees towers where they have active tenancy and is guided to escalate physical fixes to the tower operator. The legacy `operator` role, which is not part of the multi-tenant model, has no access to the assistant: the API returns `403` and the nav entry is hidden. All requests are scoped to the caller's towers.
+
+### 2. Configure the database
+
+**Local Supabase (recommended for development):**
+```powershell
+supabase start        # requires Docker Desktop
+supabase db reset     # applies migrations + supabase/seed.sql
+supabase status       # copy SUPABASE_URL and keys into .env
+```
+
+**Hosted project:**
+```powershell
+supabase link --project-ref <your-project-ref>
+supabase db push
+```
+
+Alternatively, run `supabase/migrations/001_initial_schema.sql` and `supabase/seed.sql` in the Supabase SQL Editor.
 
 ### 3. Install all dependencies
 
@@ -39,11 +79,25 @@ npm run install:all      # installs server, simulator, and client
 
 ### 4. Seed demo data
 
+Demo data ships in `supabase/seed.sql` and loads automatically on `supabase db reset`.
+
+To regenerate fresh time-series data (timestamps relative to now) against an already-migrated database:
+
 ```powershell
 npm run seed
 ```
 
-### 5. Start everything (single command)
+### 5. Create an admin user
+
+Login uses **Supabase Auth** (email + password). Roles are stored in `app_metadata.role` (`admin` or `super_admin`) and are required to reach the admin panel and `/api/admin` endpoints.
+
+```powershell
+npm run create-admin -- admin@sitewatch.io auto super_admin "Super Admin"
+```
+
+Pass `auto` (or omit the password) to have a strong password generated and printed once. Pass an explicit password instead of `auto` to set your own. Re-running the command updates the existing user (resets password and role).
+
+### 6. Start everything (single command)
 
 ```powershell
 npm run dev
@@ -67,14 +121,25 @@ Open **http://localhost:5173**
 
 ---
 
-## Demo Credentials
+## Authentication
 
-| Role     | Email                    | Password    |
-|----------|--------------------------|-------------|
-| Admin    | `admin@sitewatch.io`     | any password |
-| Operator | `operator@sitewatch.io`  | any password |
+Login is handled by **Supabase Auth**. Authorization roles live in `app_metadata.role`
+(server-controlled, safe for access checks):
 
-> Admin users can access the **Admin Demo Panel** to inject sensor readings and trigger live scenarios.
+| Role          | Access                                                        |
+|---------------|---------------------------------------------------------------|
+| `super_admin` / `admin` | Full dashboard + Admin Demo Panel + `/api/admin` endpoints |
+| anything else (`operator`) | Dashboard only                                          |
+
+Create or reset the super admin at any time:
+
+```powershell
+npm run create-admin -- admin@sitewatch.io auto super_admin "Super Admin"
+```
+
+The command prints the generated password once. The admin API verifies the caller's
+Supabase access token (sent by the client as `Authorization: Bearer <token>`) and
+rejects non-admin roles with `403`.
 
 ---
 

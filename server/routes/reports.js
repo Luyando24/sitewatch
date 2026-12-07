@@ -1,15 +1,27 @@
 const express = require("express");
 const db = require("../db");
+const { requireAuth } = require("../auth");
 const router = express.Router();
 
+// Sites the caller may see (null siteIds = all). Returns rows for `cols`.
+async function scopedSites(auth, cols) {
+  let query = db.from("sites").select(cols);
+  if (auth.siteIds !== null) {
+    if (auth.siteIds.length === 0) return [];
+    query = query.in("id", auth.siteIds);
+  }
+  const { data } = await query;
+  return data || [];
+}
+
 // GET /api/reports/sla — SLA compliance report
-router.get("/sla", async (req, res) => {
+router.get("/sla", requireAuth, async (req, res) => {
   try {
     const { from, to } = req.query;
     const since = from || new Date(Date.now() - 30 * 86400000).toISOString();
     const until = to || new Date().toISOString();
 
-    const { data: sites } = await db.from("sites").select("id, name");
+    const sites = await scopedSites(req.auth, "id, name");
     const { data: targets } = await db.from("sla_targets").select("*");
 
     const targetMap = {};
@@ -51,13 +63,13 @@ router.get("/sla", async (req, res) => {
 });
 
 // GET /api/reports/sla/csv — export SLA as CSV
-router.get("/sla/csv", async (req, res) => {
+router.get("/sla/csv", requireAuth, async (req, res) => {
   try {
     const { from, to } = req.query;
     const since = from || new Date(Date.now() - 30 * 86400000).toISOString();
     const until = to || new Date().toISOString();
 
-    const { data: sites } = await db.from("sites").select("id, name");
+    const sites = await scopedSites(req.auth, "id, name");
     const { data: targets } = await db.from("sla_targets").select("*");
     const targetMap = {};
     (targets || []).forEach((t) => (targetMap[t.site_id] = t.target_uptime_pct));
@@ -95,12 +107,30 @@ router.get("/sla/csv", async (req, res) => {
 });
 
 // GET /api/reports/executive — portfolio KPIs
-router.get("/executive", async (req, res) => {
+router.get("/executive", requireAuth, async (req, res) => {
   try {
-    const { data: sites } = await db.from("sites").select("id, name, status");
-    const { data: alerts } = await db.from("alerts").select("severity").is("resolved_at", null).eq("acknowledged", false);
+    const { auth } = req;
+    const sites = await scopedSites(auth, "id, name, status");
+
+    let alertsQuery = db
+      .from("alerts")
+      .select("severity")
+      .is("resolved_at", null)
+      .eq("acknowledged", false);
+    if (auth.siteIds !== null) {
+      alertsQuery = alertsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
+    }
+
+    let tenantsQuery = db.from("tenants").select("site_id, monthly_revenue").eq("active", true);
+    if (auth.role === "isp") {
+      tenantsQuery = auth.orgId ? tenantsQuery.eq("tenant_org_id", auth.orgId) : tenantsQuery.eq("tenant_org_id", "__none__");
+    } else if (auth.siteIds !== null) {
+      tenantsQuery = tenantsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
+    }
+
     const { data: targets } = await db.from("sla_targets").select("*");
-    const { data: tenants } = await db.from("tenants").select("site_id, monthly_revenue").eq("active", true);
+    const { data: alerts } = await alertsQuery;
+    const { data: tenants } = await tenantsQuery;
 
     const targetMap = {};
     (targets || []).forEach((t) => (targetMap[t.site_id] = t.target_uptime_pct));
@@ -129,9 +159,9 @@ router.get("/executive", async (req, res) => {
 });
 
 // GET /api/reports/predictive — maintenance flags
-router.get("/predictive", async (req, res) => {
+router.get("/predictive", requireAuth, async (req, res) => {
   try {
-    const { data: sites } = await db.from("sites").select("id, name");
+    const sites = await scopedSites(req.auth, "id, name");
 
     const flags = await Promise.all(
       (sites || []).map(async (site) => {
@@ -155,9 +185,9 @@ router.get("/predictive", async (req, res) => {
           needs_service: needsService,
           urgent,
           message: urgent
-            ? `⚠️ URGENT: Generator runtime ${runtime.toFixed(0)}h — overdue for service`
+            ? `Generator runtime ${runtime.toFixed(0)}h — overdue for service`
             : needsService
-            ? `🔧 Generator runtime ${runtime.toFixed(0)}h — service recommended`
+            ? `Generator runtime ${runtime.toFixed(0)}h — service recommended`
             : null,
         };
       })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import { tidyMessage } from "../lib/labels";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine,
@@ -10,13 +11,13 @@ const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
 
 function FuelGaugeCircle({ level, siteId }) {
   const pct = Math.min(100, Math.max(0, level || 0));
-  const color = pct < 10 ? "#ef4444" : pct < 20 ? "#f97316" : pct < 40 ? "#eab308" : "#2563eb";
+  const color = pct < 10 ? "#ef4444" : pct < 20 ? "#f97316" : pct < 40 ? "#eab308" : "#475569";
   const circumference = 2 * Math.PI * 36;
   const strokeDash = (pct / 100) * circumference;
 
   return (
     <div className="card p-4 text-center">
-      <p className="text-xs font-semibold text-gray-500 mb-3">{siteId}</p>
+      <p className="text-xs font-medium text-slate-500 mb-3 font-mono">{siteId}</p>
       <div className="relative w-20 h-20 mx-auto">
         <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
           <circle cx="50" cy="50" r="36" fill="none" stroke="#f1f5f9" strokeWidth="12" />
@@ -29,12 +30,13 @@ function FuelGaugeCircle({ level, siteId }) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-lg font-bold text-gray-900">{pct.toFixed(0)}%</span>
+          <span className="text-lg font-medium text-slate-900 tabular-nums">{pct.toFixed(0)}%</span>
         </div>
       </div>
-      <p className="text-xs text-gray-400 mt-2">Diesel</p>
+      <p className="text-xs text-slate-500 mt-2">Diesel</p>
       {pct < 20 && (
-        <span className={`badge mt-2 ${pct < 10 ? "badge-critical" : "badge-high"}`}>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mt-1.5">
+          <span className={`status-lamp ${pct < 10 ? "bg-red-500" : "bg-orange-500"}`} />
           {pct < 10 ? "Critical" : "Low"}
         </span>
       )}
@@ -110,8 +112,8 @@ export default function Fuel() {
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Fuel & Generator Intelligence</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Diesel levels, consumption, runtime, and anomaly detection</p>
+          <h1 className="page-title">Fuel and generators</h1>
+          <p className="page-sub">Diesel levels, runtime and theft anomalies by site</p>
         </div>
       </div>
 
@@ -125,8 +127,8 @@ export default function Fuel() {
       {/* Generator runtime table */}
       <div className="card">
         <div className="card-header">
-          <h3 className="text-sm font-semibold text-gray-900">Generator Runtime</h3>
-          <span className="text-xs text-gray-400">Hours since last service</span>
+          <h3 className="card-title">Generator runtime</h3>
+          <span className="text-xs text-slate-500">Hours since last service</span>
         </div>
         <div className="overflow-x-auto">
           <table className="table-base">
@@ -135,7 +137,7 @@ export default function Fuel() {
                 <th>Site</th>
                 <th>Runtime (h)</th>
                 <th>Status</th>
-                <th>Diesel Level</th>
+                <th>Diesel level</th>
               </tr>
             </thead>
             <tbody>
@@ -146,33 +148,25 @@ export default function Fuel() {
                 const warn = rt > 200;
                 return (
                   <tr key={sid}>
-                    <td className="font-medium text-gray-800">{sid}</td>
-                    <td className={`font-mono font-semibold ${urgent ? "text-red-600" : warn ? "text-amber-600" : "text-gray-700"}`}>
+                    <td className="font-medium text-slate-900 font-mono">{sid}</td>
+                    <td className={`font-mono tabular-nums font-medium ${urgent ? "text-red-600" : warn ? "text-amber-600" : "text-slate-700"}`}>
                       {rt.toFixed(1)}h
                     </td>
                     <td>
-                      {urgent ? (
-                        <span className="badge badge-critical flex items-center">
-                          <svg className="w-3 h-3 text-red-700 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                          </svg>
-                          Overdue
-                        </span>
-                      ) : warn ? (
-                        <span className="badge badge-high">Service Soon</span>
-                      ) : (
-                        <span className="badge badge-up">Normal</span>
-                      )}
+                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                        <span className={`status-lamp ${urgent ? "bg-red-500" : warn ? "bg-amber-500" : "bg-emerald-500"}`} />
+                        {urgent ? "Overdue" : warn ? "Service soon" : "Normal"}
+                      </span>
                     </td>
                     <td>
                       <div className="flex items-center gap-2">
-                        <div className="flex-1 bg-gray-100 rounded-full h-1.5 w-20">
+                        <div className="flex-1 bg-slate-100 rounded-sm h-1.5 w-20">
                           <div
-                            className={`h-1.5 rounded-full transition-all ${fuel < 10 ? "bg-red-500" : fuel < 20 ? "bg-orange-400" : "bg-yellow-500"}`}
+                            className={`h-1.5 rounded-sm ${fuel < 10 ? "bg-red-500" : fuel < 20 ? "bg-orange-400" : "bg-slate-500"}`}
                             style={{ width: `${Math.min(100, fuel)}%` }}
                           />
                         </div>
-                        <span className="text-xs font-mono text-gray-600">{fuel.toFixed(0)}%</span>
+                        <span className="text-xs font-mono tabular-nums text-slate-600">{fuel.toFixed(0)}%</span>
                       </div>
                     </td>
                   </tr>
@@ -187,7 +181,7 @@ export default function Fuel() {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3 className="text-sm font-semibold text-gray-900">Fuel Level Over Time</h3>
+            <h3 className="card-title">Diesel level over time</h3>
           </div>
           <select
             value={selectedSite}
@@ -199,17 +193,17 @@ export default function Fuel() {
         </div>
         <div className="card-body">
           {loading ? (
-            <div className="text-sm text-gray-400 py-10 text-center">Loading...</div>
+            <div className="text-sm text-slate-500 py-10 text-center">Loading...</div>
           ) : (
             <ResponsiveContainer width="100%" height={200}>
               <AreaChart data={readings}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#9ca3af" }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#9ca3af" }} unit="%" />
-                <Tooltip formatter={(v) => [`${v}%`, "Diesel Level"]} />
-                <ReferenceLine y={20} stroke="#f97316" strokeDasharray="4 4" label={{ value: "Low threshold", fill: "#f97316", fontSize: 10 }} />
-                <ReferenceLine y={10} stroke="#ef4444" strokeDasharray="4 4" label={{ value: "Critical", fill: "#ef4444", fontSize: 10 }} />
-                <Area type="monotone" dataKey="level" stroke="#2563eb" fill="#dbeafe" strokeWidth={2} dot={false} />
+                <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#94a3b8" }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#94a3b8" }} unit="%" />
+                <Tooltip formatter={(v) => [`${v}%`, "Diesel level"]} />
+                <ReferenceLine y={20} stroke="#f97316" strokeDasharray="4 4" label={{ value: "Low 20%", fill: "#c2410c", fontSize: 10 }} />
+                <ReferenceLine y={10} stroke="#ef4444" strokeDasharray="4 4" label={{ value: "Critical 10%", fill: "#b91c1c", fontSize: 10 }} />
+                <Area type="monotone" dataKey="level" stroke="#334155" fill="#e2e8f0" strokeWidth={1.5} dot={false} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
           )}
@@ -219,23 +213,21 @@ export default function Fuel() {
       {/* Theft anomaly log */}
       <div className="card">
         <div className="card-header">
-          <h3 className="text-sm font-semibold text-gray-900">Fuel Theft Anomaly Log</h3>
-          <span className="text-xs text-gray-400">Rapid drop detection</span>
+          <h3 className="card-title">Theft anomaly log</h3>
+          <span className="text-xs text-slate-500">Rapid drop detection</span>
         </div>
-        <div className="divide-y divide-gray-50">
+        <div className="divide-y divide-slate-100">
           {theftAlerts.length === 0 ? (
-            <div className="px-5 py-8 text-center text-sm text-gray-400">No theft anomalies detected</div>
+            <div className="px-5 py-8 text-center text-sm text-slate-500">No theft anomalies detected</div>
           ) : (
             theftAlerts.map((a) => (
               <div key={a.id} className="px-4 py-3 flex items-start gap-3">
-                <svg className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
+                <span className="status-lamp bg-red-500 mt-1.5" />
                 <div className="flex-1">
-                  <p className="text-xs font-semibold text-gray-800">{a.site_id}</p>
-                  <p className="text-xs text-gray-500">{a.message}</p>
+                  <p className="text-xs font-medium text-slate-900 font-mono">{a.site_id}</p>
+                  <p className="text-xs text-slate-500">{tidyMessage(a.message)}</p>
                 </div>
-                <span className="text-xs text-gray-400">{new Date(a.triggered_at).toLocaleString()}</span>
+                <span className="text-xs text-slate-500 tabular-nums">{new Date(a.triggered_at).toLocaleString()}</span>
               </div>
             ))
           )}

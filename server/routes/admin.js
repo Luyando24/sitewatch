@@ -5,7 +5,38 @@
 const express = require("express");
 const db = require("../db");
 const { checkThresholds } = require("../alerts");
+const { emitToSite } = require("../broadcast");
 const router = express.Router();
+
+const ADMIN_ROLES = ["admin", "super_admin"];
+
+// Verify the caller holds a valid Supabase access token with an admin role.
+// Roles live in app_metadata (server-controlled), never user_metadata.
+async function requireAdmin(req, res, next) {
+  try {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7).trim() : null;
+    if (!token) return res.status(401).json({ error: "Missing access token" });
+
+    const { data, error } = await db.auth.getUser(token);
+    if (error || !data?.user) {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+
+    const meta = data.user.app_metadata || {};
+    const role = meta.role || (Array.isArray(meta.roles) ? meta.roles[0] : null);
+    if (!ADMIN_ROLES.includes(role)) {
+      return res.status(403).json({ error: "Admin privileges required" });
+    }
+
+    req.authUser = data.user;
+    next();
+  } catch (err) {
+    res.status(401).json({ error: "Authentication failed" });
+  }
+}
+
+router.use(requireAdmin);
 
 async function handleSingleInjection(io, siteId, category, metric, value) {
   const timestamp = new Date().toISOString();
@@ -25,14 +56,14 @@ async function handleSingleInjection(io, siteId, category, metric, value) {
 
   // Push live reading to WebSocket clients
   if (io) {
-    io.emit("reading", { siteId, category, metric, value: parseFloat(value), unit: "manual", timestamp });
+    emitToSite(io, siteId, "reading", { siteId, category, metric, value: parseFloat(value), unit: "manual", timestamp });
   }
 
   // Update site status
   if (category === "power" && metric === "power_source") {
     const status = value === 1 ? "up" : value === 2 ? "up" : "degraded";
     await db.from("sites").update({ status }).eq("id", siteId);
-    if (io) io.emit("site_status", { siteId, status });
+    if (io) emitToSite(io, siteId, "site_status", { siteId, status });
   }
 }
 

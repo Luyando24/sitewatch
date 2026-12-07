@@ -17,6 +17,23 @@ async function request(path, options = {}) {
   return res.json();
 }
 
+async function download(path, filename) {
+  const token = localStorage.getItem("sw360_token");
+  const res = await fetch(`${API}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error("Download failed");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const api = {
   // Sites
   getSites: ()              => request("/api/sites"),
@@ -44,8 +61,16 @@ export const api = {
   // Reports
   getExecutive: ()          => request("/api/reports/executive"),
   getSLAReport: (params)    => request(`/api/reports/sla?${new URLSearchParams(params || {})}`),
-  getSLACSV: ()             => `${API}/api/reports/sla/csv`,
+  downloadSLACSV: ()        => download("/api/reports/sla/csv", `sla_report_${Date.now()}.csv`),
   getPredictive: ()         => request("/api/reports/predictive"),
+
+  // Network intelligence assistant
+  getAssistantStatus: ()    => request("/api/assistant/status"),
+  getAssistantInsights: ()  => request("/api/assistant/insights"),
+  askAssistant: (body)      => request("/api/assistant/chat", { method: "POST", body: JSON.stringify(body) }),
+
+  // Organizations (admin)
+  getOrganizations: ()      => request("/api/orgs"),
 
   // Admin
   injectReading: (body)     => request("/api/admin/inject", { method: "POST", body: JSON.stringify(body) }),

@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
 @font-face {
   font-family: "MTN Brighter Sans Medium";
   src: url("https://db.onlinewebfonts.com/t/c282f71eca28384dd18e3cd66867f612.woff2") format("woff2"),
@@ -18,7 +20,6 @@
   font-display: swap;
 }
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -29,12 +30,12 @@
   }
   body {
     font-family: 'MTN Brighter Sans Medium', 'MTN Brighter Sans', 'Inter', system-ui, sans-serif;
-    background-color: #f8fafc;
+    background-color: #f5f7fa;
     color: #0f172a;
     -webkit-font-smoothing: antialiased;
   }
   ::-webkit-scrollbar { width: 5px; height: 5px; }
-  ::-webkit-scrollbar-track { background: #f1f5f9; }
+  ::-webkit-scrollbar-track { background: #e2e8f0; }
   ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
   ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 }
@@ -42,10 +43,10 @@
 @layer components {
   /* Cards */
   .card {
-    @apply bg-white rounded-xl border border-gray-100 shadow-sm;
+    @apply bg-white rounded-xl border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)];
   }
   .card-header {
-    @apply px-5 py-4 border-b border-gray-100 flex items-center justify-between;
+    @apply px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3;
   }
   .card-body {
     @apply p-5;
@@ -53,33 +54,44 @@
 
   /* Badges */
   .badge {
-    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium;
+    @apply inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium;
   }
   .badge-up      { @apply badge bg-emerald-50 text-emerald-700; }
   .badge-down    { @apply badge bg-red-50 text-red-700; }
   .badge-degraded { @apply badge bg-amber-50 text-amber-700; }
   .badge-critical { @apply badge bg-red-50 text-red-700; }
   .badge-high    { @apply badge bg-orange-50 text-orange-700; }
-  .badge-medium  { @apply badge bg-yellow-50 text-yellow-700; }
-  .badge-low     { @apply badge bg-blue-50 text-blue-700; }
+  .badge-medium  { @apply badge bg-amber-50 text-amber-700; }
+  .badge-low     { @apply badge bg-slate-100 text-slate-600; }
+
+  /* Page header */
+  .page-title {
+    @apply text-xl font-semibold tracking-[-0.01em] text-slate-900;
+  }
+  .page-sub {
+    @apply text-sm text-slate-500 mt-0.5;
+  }
+  .card-title {
+    @apply text-sm font-medium text-slate-900;
+  }
 
   /* KPI card */
   .kpi-card {
     @apply card p-5;
   }
   .kpi-value {
-    @apply text-2xl font-bold text-gray-900 mt-1;
+    @apply text-2xl font-medium text-slate-900 mt-1 tabular-nums;
   }
   .kpi-label {
-    @apply text-xs font-medium text-gray-500 uppercase tracking-wide;
+    @apply text-xs font-medium text-slate-500;
   }
 
   /* Sidebar nav link */
   .nav-link {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-600 hover:bg-yellow-50 hover:text-yellow-700 transition-colors duration-150;
+    @apply flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-yellow-50 hover:text-yellow-700 transition-colors duration-150;
   }
   .nav-link.active {
-    @apply bg-[#FFCC00] text-slate-950 hover:bg-[#FFD200] hover:text-slate-950 font-bold;
+    @apply bg-[#FFCC00] text-slate-950 hover:bg-[#FFD200] hover:text-slate-950 font-semibold;
   }
 
   /* Btn */
@@ -87,7 +99,7 @@
     @apply inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50;
   }
   .btn-primary   { @apply btn bg-[#FFCC00] text-slate-950 hover:bg-[#FFD200]; }
-  .btn-secondary { @apply btn bg-white text-gray-700 border border-gray-200 hover:bg-gray-50; }
+  .btn-secondary { @apply btn bg-white text-slate-700 border border-slate-300 hover:bg-slate-50; }
   .btn-danger    { @apply btn bg-red-50 text-red-700 hover:bg-red-100; }
   .btn-ghost     { @apply btn text-gray-600 hover:bg-gray-100; }
 
@@ -96,21 +108,22 @@
     @apply w-full text-sm;
   }
   .table-base thead th {
-    @apply text-left text-xs font-semibold text-gray-500 uppercase tracking-wide py-3 px-4 border-b border-gray-100;
+    @apply text-left text-xs font-medium text-slate-500 py-2.5 px-4 border-b border-slate-200;
   }
   .table-base tbody td {
-    @apply py-3 px-4 border-b border-gray-50 text-gray-700;
+    @apply py-2.5 px-4 border-b border-slate-100 text-slate-700;
   }
   .table-base tbody tr:last-child td {
     @apply border-b-0;
   }
   .table-base tbody tr:hover td {
-    @apply bg-gray-50;
+    @apply bg-slate-50;
   }
 
-  /* Status dot */
-  .status-dot {
-    @apply w-2 h-2 rounded-full;
+  /* Status lamp — the signature detail */
+  .status-dot,
+  .status-lamp {
+    @apply inline-block w-2 h-2 rounded-[1px] flex-shrink-0;
   }
   .status-dot-up      { @apply status-dot bg-emerald-500; }
   .status-dot-down    { @apply status-dot bg-red-500; }
@@ -118,7 +131,7 @@
 
   /* Pulse animation for live indicator */
   .live-dot {
-    @apply w-2 h-2 rounded-full bg-emerald-500 animate-pulse;
+    @apply w-1.5 h-1.5 rounded-[1px] bg-emerald-500 animate-pulse;
   }
 }
 
@@ -137,4 +150,36 @@
 }
 .animate-slide-in {
   animation: slide-in 0.2s ease-out;
+}
+
+/* Assistant reply generation */
+@keyframes typing-dot {
+  0%, 60%, 100% { opacity: 0.25; transform: translateY(0); }
+  30%           { opacity: 1; transform: translateY(-2px); }
+}
+.typing-dot {
+  animation: typing-dot 1.1s infinite ease-in-out;
+}
+
+@keyframes caret-blink {
+  0%, 45%   { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.typing-caret {
+  display: inline-block;
+  margin-left: 2px;
+  color: #94a3b8;
+  animation: caret-blink 1s steps(1) infinite;
+}
+
+/* Dark scrollbars for the standalone assistant window */
+.dark-scroll::-webkit-scrollbar-track { background: #1f1f1e; }
+.dark-scroll::-webkit-scrollbar-thumb { background: #3a3936; }
+.dark-scroll::-webkit-scrollbar-thumb:hover { background: #4a4844; }
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot,
+  .typing-caret {
+    animation: none;
+  }
 }
