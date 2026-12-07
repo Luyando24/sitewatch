@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import useScopedSites from "../hooks/useScopedSites";
+import AnimatedNumber from "../hooks/useAnimatedNumber";
 import { tidyMessage } from "../lib/labels";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -29,7 +30,7 @@ function FuelGaugeCircle({ level, siteId }) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-lg font-medium text-slate-900 tabular-nums">{pct.toFixed(0)}%</span>
+          <span className="text-lg font-medium text-slate-900 tabular-nums"><AnimatedNumber value={pct} format={(n) => `${n.toFixed(0)}%`} /></span>
         </div>
       </div>
       <p className="text-xs text-slate-500 mt-2">Diesel</p>
@@ -163,7 +164,7 @@ export default function Fuel() {
                   <tr key={sid}>
                     <td className="font-medium text-slate-900 font-mono">{sid}</td>
                     <td className={`font-mono tabular-nums font-medium ${urgent ? "text-red-600" : warn ? "text-amber-600" : "text-slate-700"}`}>
-                      {rt.toFixed(1)}h
+                      <AnimatedNumber value={rt} format={(n) => `${n.toFixed(1)}h`} />
                     </td>
                     <td>
                       <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
@@ -179,7 +180,7 @@ export default function Fuel() {
                             style={{ width: `${Math.min(100, fuel)}%` }}
                           />
                         </div>
-                        <span className="text-xs font-mono tabular-nums text-slate-600">{fuel.toFixed(0)}%</span>
+                        <span className="text-xs font-mono tabular-nums text-slate-600"><AnimatedNumber value={fuel} format={(n) => `${n.toFixed(0)}%`} /></span>
                       </div>
                     </td>
                   </tr>

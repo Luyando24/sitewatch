@@ -6,6 +6,7 @@ import { alertLabel, tidyMessage } from "../lib/labels";
 import SiteFormModal from "../components/SiteFormModal";
 import SiteDevicesCard from "../components/SiteDevicesCard";
 import { useAuth } from "../context/AuthContext";
+import AnimatedNumber, { useAnimatedNumber } from "../hooks/useAnimatedNumber";
 import { POWER_SOURCES, SENSORS, configFromSite } from "../lib/towerConfig";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid,
@@ -15,20 +16,28 @@ import {
 const SOURCE_LABEL = { 1: "Grid", 2: "Solar", 3: "Generator" };
 const SOURCE_COLOR = { Grid: "#3b82f6", Solar: "#f59e0b", Generator: "#8b5cf6" };
 
-function MetricTile({ label, value, unit, status }) {
+function MetricTile({ label, value, unit, status, format }) {
+  const numeric = typeof value === "number" && Number.isFinite(value);
   return (
     <div className="card p-4">
       <p className="text-xs font-medium text-slate-500">{label}</p>
       <p className={`text-xl font-medium mt-1 tabular-nums ${status === "warn" ? "text-amber-600" : status === "danger" ? "text-red-600" : "text-slate-900"}`}>
-        {value !== undefined && value !== null ? `${value}` : "—"}<span className="text-sm font-normal text-slate-500 ml-1">{unit}</span>
+        {numeric ? (
+          <AnimatedNumber value={value} format={format || ((n) => n.toFixed(1))} />
+        ) : (
+          value !== undefined && value !== null ? value : "—"
+        )}
+        <span className="text-sm font-normal text-slate-500 ml-1">{unit}</span>
       </p>
     </div>
   );
 }
 
 function FuelGauge({ level }) {
-  const pct = Math.min(100, Math.max(0, level || 0));
-  const color = pct < 10 ? "#ef4444" : pct < 20 ? "#f97316" : "#475569";
+  const display = useAnimatedNumber(level || 0);
+  const pct = Math.min(100, Math.max(0, display));
+  const actual = level || 0;
+  const color = actual < 10 ? "#ef4444" : actual < 20 ? "#f97316" : "#475569";
   return (
     <div className="card p-4">
       <p className="text-xs font-medium text-slate-500 mb-3">Diesel level</p>
@@ -55,7 +64,7 @@ export default function SiteDetail() {
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
   const [site, setSite] = useState(null);
-  const [readings, setReadings] = useState([]);
+  const [tempSeries, setTempSeries] = useState([]);
   const [uptime, setUptime] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [live, setLive] = useState({});
@@ -78,17 +87,26 @@ export default function SiteDetail() {
       ]);
       setSite(s);
       setConfig(configFromSite(s));
-      setReadings(r);
       setUptime(u);
       setAlerts(a);
 
-      // Build live snapshot from latest readings
+      // Build live snapshot from latest readings, plus the temperature spark
+      // history the chart grows in real time.
       const snapshot = {};
-      r.forEach((r) => {
-        const k = `${r.category}:${r.metric}`;
-        if (!snapshot[k]) snapshot[k] = r.value;
+      r.forEach((row) => {
+        const k = `${row.category}:${row.metric}`;
+        if (!snapshot[k]) snapshot[k] = row.value;
       });
       setLive(snapshot);
+      setTempSeries(
+        r.filter((row) => row.category === "environment" && row.metric === "temperature")
+          .slice(0, 30)
+          .reverse()
+          .map((row) => ({
+            time: new Date(row.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+            temp: row.value,
+          }))
+      );
     } catch (err) {
       console.error(err);
     } finally {
@@ -98,9 +116,18 @@ export default function SiteDetail() {
 
   useEffect(() => {
     loadSite();
-    on("reading", ({ siteId, category, metric, value }) => {
+    on("reading", ({ siteId, category, metric, value, timestamp }) => {
       if (siteId !== id) return;
       setLive((prev) => ({ ...prev, [`${category}:${metric}`]: value }));
+      if (category === "environment" && metric === "temperature") {
+        setTempSeries((prev) => [
+          ...prev.slice(-29),
+          {
+            time: new Date(timestamp || Date.now()).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+            temp: +Number(value).toFixed(1),
+          },
+        ]);
+      }
     });
   }, [id]);
 
@@ -165,13 +192,6 @@ export default function SiteDetail() {
 
   if (loading) return <div className="p-8 text-sm text-slate-600">Loading site...</div>;
   if (!site) return <div className="p-8 text-sm text-red-400">Site not found</div>;
-
-  // Build chart data for temperature over time
-  const tempReadings = readings.filter((r) => r.category === "environment" && r.metric === "temperature")
-    .slice(0, 30).reverse().map((r) => ({
-      time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-      temp: r.value,
-    }));
 
   const powerSource = live["power:power_source"];
   const powerLabel = SOURCE_LABEL[powerSource] || "Unknown";
@@ -245,22 +265,22 @@ export default function SiteDetail() {
       {/* Metric tiles */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <MetricTile label="Power source" value={powerLabel} unit="" />
-        <MetricTile label="Grid voltage" value={(live["power:grid_voltage"] || 0).toFixed(0)} unit="V" status={live["power:grid_voltage"] < 210 ? "warn" : ""} />
-        <MetricTile label="Temperature" value={(live["environment:temperature"] || 0).toFixed(1)} unit="°C" status={(live["environment:temperature"] || 0) > 45 ? "danger" : (live["environment:temperature"] || 0) > 40 ? "warn" : ""} />
-        <MetricTile label="Humidity" value={(live["environment:humidity"] || 0).toFixed(0)} unit="%" />
-        <MetricTile label="Water level" value={(live["environment:water_level"] || 0).toFixed(1)} unit="cm" status={(live["environment:water_level"] || 0) >= 30 ? "danger" : (live["environment:water_level"] || 0) >= 15 ? "warn" : ""} />
-        <MetricTile label="Rainfall" value={(live["environment:rainfall"] || 0).toFixed(1)} unit="mm/h" status={(live["environment:rainfall"] || 0) >= 40 ? "danger" : (live["environment:rainfall"] || 0) >= 20 ? "warn" : ""} />
+        <MetricTile label="Grid voltage" value={Number(live["power:grid_voltage"]) || 0} format={(n) => n.toFixed(0)} unit="V" status={live["power:grid_voltage"] < 210 ? "warn" : ""} />
+        <MetricTile label="Temperature" value={Number(live["environment:temperature"]) || 0} unit="°C" status={live["environment:temperature"] > 45 ? "danger" : live["environment:temperature"] > 40 ? "warn" : ""} />
+        <MetricTile label="Humidity" value={Number(live["environment:humidity"]) || 0} format={(n) => n.toFixed(0)} unit="%" />
+        <MetricTile label="Water level" value={Number(live["environment:water_level"]) || 0} unit="cm" status={live["environment:water_level"] >= 30 ? "danger" : live["environment:water_level"] >= 15 ? "warn" : ""} />
+        <MetricTile label="Rainfall" value={Number(live["environment:rainfall"]) || 0} unit="mm/h" status={live["environment:rainfall"] >= 40 ? "danger" : live["environment:rainfall"] >= 20 ? "warn" : ""} />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <FuelGauge level={live["fuel:diesel_level"]} />
-        <MetricTile label="Generator runtime" value={(live["fuel:generator_runtime"] || 0).toFixed(1)} unit="h" status={(live["fuel:generator_runtime"] || 0) > 200 ? "warn" : ""} />
+        <MetricTile label="Generator runtime" value={Number(live["fuel:generator_runtime"]) || 0} unit="h" status={live["fuel:generator_runtime"] > 200 ? "warn" : ""} />
         <MetricTile label="Door" value={live["environment:door_open"] ? "Open" : "Closed"} unit="" status={live["environment:door_open"] ? "warn" : ""} />
         <MetricTile label="Motion" value={live["environment:motion"] ? "Detected" : "Clear"} unit="" status={live["environment:motion"] ? "warn" : ""} />
       </div>
 
       {/* Temperature chart */}
-      {tempReadings.length > 0 && (
+      {tempSeries.length > 0 && (
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Temperature · last 30 readings</h3>
@@ -268,7 +288,7 @@ export default function SiteDetail() {
           </div>
           <div className="card-body">
             <ResponsiveContainer width="100%" height={160}>
-              <AreaChart data={tempReadings}>
+              <AreaChart data={tempSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#94a3b8" }} />
                 <YAxis domain={["auto", "auto"]} tick={{ fontSize: 10, fill: "#94a3b8" }} unit="°C" />

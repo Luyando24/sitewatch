@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import AnimatedNumber from "../hooks/useAnimatedNumber";
 import { alertLabel, tidyMessage } from "../lib/labels";
 
 const SCENARIOS = [
@@ -60,6 +61,10 @@ const GROUPS = [
 const ALL_ROWS = GROUPS.flatMap((g) => g.rows);
 const keyOf = (row) => `${row.category}:${row.metric}`;
 
+// Live sends are throttled per metric: the first change goes out at once, then
+// at most one request every LIVE_THROTTLE_MS while the user keeps dragging.
+const LIVE_THROTTLE_MS = 400;
+
 function defaultFor(row) {
   if (row.kind === "toggle") return 0;
   if (row.kind === "select") return row.options[0].value;
@@ -91,11 +96,28 @@ export default function ControlCenter() {
   const site = sites.find((s) => s.id === siteId) || null;
   const hardwareMode = settings?.data_source === "hardware";
 
-  const addFeed = (kind, text) => {
-    setFeed((prev) => [
-      { id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, kind, text, time: new Date().toLocaleTimeString("en-GB") },
-      ...prev.slice(0, 49),
-    ]);
+  // Live-send bookkeeping. Each metric keeps its throttle timer, last send time
+  // and the newest queued value while a request is in flight, so a long drag
+  // ends on the value the user actually stopped at.
+  const liveRef = useRef(new Map());
+  const siteIdRef = useRef("");
+  const latestRef = useRef({});
+
+  const addFeed = (kind, text, feedKey) => {
+    setFeed((prev) => {
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        kind, text, time: new Date().toLocaleTimeString("en-GB"), feedKey,
+      };
+      // Collapse repeated live sends for one metric into a single line.
+      if (feedKey && prev[0]?.feedKey === feedKey) return [entry, ...prev.slice(1)];
+      return [entry, ...prev.slice(0, 49)];
+    });
+  };
+
+  const clearLiveTimers = () => {
+    liveRef.current.forEach((state) => state.timer && clearTimeout(state.timer));
+    liveRef.current.clear();
   };
 
   useEffect(() => {
@@ -109,6 +131,14 @@ export default function ControlCenter() {
       .then(setSettings)
       .catch(() => setSettings(null));
   }, []);
+
+  useEffect(() => {
+    siteIdRef.current = siteId;
+    clearLiveTimers();
+  }, [siteId]);
+
+  useEffect(() => () => clearLiveTimers(), []);
+  useEffect(() => { latestRef.current = latest; }, [latest]);
 
   // Load the latest telemetry snapshot whenever the selected tower changes
   useEffect(() => {
@@ -126,6 +156,7 @@ export default function ControlCenter() {
           const k = keyOf(row);
           nextDraft[k] = snapshot[k] !== undefined ? snapshot[k] : defaultFor(row);
         });
+        latestRef.current = snapshot;
         setLatest(snapshot);
         setDraft(nextDraft);
         setTouched(new Set());
@@ -140,6 +171,7 @@ export default function ControlCenter() {
     on("reading", (r) => {
       if (r.siteId !== siteId) return;
       const k = `${r.category}:${r.metric}`;
+      latestRef.current = { ...latestRef.current, [k]: r.value };
       setLatest((prev) => ({ ...prev, [k]: r.value }));
     });
     on("alert", (a) => {
@@ -162,7 +194,90 @@ export default function ControlCenter() {
     setTouched((prev) => new Set(prev).add(k));
   };
 
+  const markSent = (row, value) => {
+    const k = keyOf(row);
+    latestRef.current = { ...latestRef.current, [k]: value };
+    setLatest((prev) => ({ ...prev, [k]: value }));
+    setTouched((prev) => {
+      if (!prev.has(k)) return prev;
+      const next = new Set(prev);
+      next.delete(k);
+      return next;
+    });
+    addFeed("sent", `${row.label} → ${formatValue(row, value)}`, k);
+  };
+
+  const sendLive = async (row, rawValue) => {
+    const targetSite = siteIdRef.current;
+    const k = keyOf(row);
+    if (rawValue === "" || rawValue === null || rawValue === undefined) return;
+    const value = Number(rawValue);
+    if (!targetSite || !Number.isFinite(value)) return;
+
+    const state = liveRef.current.get(k) || {};
+    if (state.busy) {
+      state.queued = value; // send the newest value when the in-flight one lands
+      liveRef.current.set(k, state);
+      return;
+    }
+
+    if (latestRef.current[k] !== undefined && Number(latestRef.current[k]) === value) {
+      setTouched((prev) => {
+        if (!prev.has(k)) return prev;
+        const next = new Set(prev);
+        next.delete(k);
+        return next;
+      });
+      return;
+    }
+
+    state.busy = true;
+    state.last = Date.now();
+    liveRef.current.set(k, state);
+    try {
+      await api.injectReading({ site_id: targetSite, category: row.category, metric: row.metric, value });
+      if (siteIdRef.current === targetSite) markSent(row, value);
+    } catch (err) {
+      if (siteIdRef.current === targetSite) addFeed("error", `${row.label} failed — ${err.message}`, k);
+    } finally {
+      state.busy = false;
+      if (siteIdRef.current !== targetSite) {
+        state.queued = undefined; // tower switched mid-flight; drop stale work
+      } else if (state.queued !== undefined) {
+        const next = state.queued;
+        state.queued = undefined;
+        sendLive(row, next);
+      }
+    }
+  };
+
+  const scheduleLive = (row, value) => {
+    if (hardwareMode || !siteIdRef.current) return;
+    const k = keyOf(row);
+    const state = liveRef.current.get(k) || {};
+    if (state.timer) clearTimeout(state.timer);
+    const wait = Math.max(0, LIVE_THROTTLE_MS - (Date.now() - (state.last || 0)));
+    if (wait === 0) {
+      sendLive(row, value);
+      return;
+    }
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      sendLive(row, value);
+    }, wait);
+    liveRef.current.set(k, state);
+  };
+
+  const flushLive = (row, value) => {
+    const k = keyOf(row);
+    const state = liveRef.current.get(k);
+    if (state?.timer) clearTimeout(state.timer);
+    if (state) state.timer = null;
+    sendLive(row, value);
+  };
+
   const resetDrafts = () => {
+    clearLiveTimers();
     setDraft(Object.fromEntries(ALL_ROWS.map((row) => {
       const k = keyOf(row);
       return [k, latest[k] !== undefined ? latest[k] : defaultFor(row)];
@@ -175,14 +290,15 @@ export default function ControlCenter() {
     setApplying(true);
     for (const row of dirtyRows) {
       const k = keyOf(row);
+      const state = liveRef.current.get(k);
+      if (state?.timer) clearTimeout(state.timer);
+      if (state) state.timer = null;
       const value = Number(draft[k]);
       try {
         await api.injectReading({ site_id: siteId, category: row.category, metric: row.metric, value });
-        setLatest((prev) => ({ ...prev, [k]: value }));
-        setTouched((prev) => { const next = new Set(prev); next.delete(k); return next; });
-        addFeed("sent", `${row.label} set to ${formatValue(row, value)} → ${siteId}`);
+        markSent(row, value);
       } catch (err) {
-        addFeed("error", `${row.label} failed — ${err.message}`);
+        addFeed("error", `${row.label} failed — ${err.message}`, k);
       }
     }
     setApplying(false);
@@ -197,6 +313,7 @@ export default function ControlCenter() {
       const readings = await api.getLatest(siteId);
       const snapshot = {};
       (readings || []).forEach((r) => { snapshot[`${r.category}:${r.metric}`] = r.value; });
+      latestRef.current = snapshot;
       setLatest(snapshot);
       setDraft((prev) => {
         const next = { ...prev };
@@ -348,10 +465,17 @@ export default function ControlCenter() {
                         <div className="w-40 flex-shrink-0">
                           <p className="text-xs font-medium text-slate-800 flex items-center gap-1.5">
                             {row.label}
-                            {isDirty && <span className="status-lamp bg-amber-500" title="Unsaved change" />}
+                            {isDirty && <span className="status-lamp bg-amber-500" title="Change in flight" />}
                           </p>
                           <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                            Live {formatValue(row, live)}
+                            Live{" "}
+                            {live === undefined || live === null ? (
+                              "—"
+                            ) : row.kind === "range" || row.kind === "number" ? (
+                              <AnimatedNumber value={Number(live)} format={(n) => formatValue(row, n)} />
+                            ) : (
+                              formatValue(row, live)
+                            )}
                           </p>
                         </div>
                         <div className="flex-1 min-w-0">
@@ -363,7 +487,13 @@ export default function ControlCenter() {
                                 max={row.max}
                                 step={row.step}
                                 value={value ?? row.min}
-                                onChange={(e) => setField(row, Number(e.target.value))}
+                                onChange={(e) => {
+                                  setField(row, Number(e.target.value));
+                                  scheduleLive(row, e.target.value);
+                                }}
+                                onPointerUp={(e) => flushLive(row, e.currentTarget.value)}
+                                onKeyUp={(e) => flushLive(row, e.currentTarget.value)}
+                                onBlur={(e) => flushLive(row, e.currentTarget.value)}
                                 disabled={hardwareMode}
                                 className="flex-1 accent-slate-700"
                               />
@@ -380,7 +510,11 @@ export default function ControlCenter() {
                                 max={row.max}
                                 step={row.step}
                                 value={value ?? ""}
-                                onChange={(e) => setField(row, e.target.value)}
+                                onChange={(e) => {
+                                  setField(row, e.target.value);
+                                  scheduleLive(row, e.target.value);
+                                }}
+                                onBlur={(e) => flushLive(row, e.currentTarget.value)}
                                 disabled={hardwareMode}
                                 className="w-32 text-sm font-mono tabular-nums border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
                               />
@@ -390,7 +524,11 @@ export default function ControlCenter() {
                           {row.kind === "select" && (
                             <select
                               value={value ?? row.options[0].value}
-                              onChange={(e) => setField(row, Number(e.target.value))}
+                              onChange={(e) => {
+                                const next = Number(e.target.value);
+                                setField(row, next);
+                                flushLive(row, next);
+                              }}
                               disabled={hardwareMode}
                               className="text-sm border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
                             >
@@ -405,7 +543,10 @@ export default function ControlCenter() {
                                 <button
                                   key={v}
                                   type="button"
-                                  onClick={() => setField(row, v)}
+                                  onClick={() => {
+                                    setField(row, v);
+                                    flushLive(row, v);
+                                  }}
                                   disabled={hardwareMode}
                                   className={`text-xs px-3 py-1.5 font-medium transition-colors ${
                                     Number(value) === v ? "bg-slate-900 text-white" : "bg-white text-slate-600 hover:bg-slate-50"
@@ -426,7 +567,11 @@ export default function ControlCenter() {
 
             <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between gap-3">
               <span className="text-xs text-slate-500">
-                {dirtyRows.length === 0 ? "No unsaved changes" : `${dirtyRows.length} unsaved ${dirtyRows.length === 1 ? "change" : "changes"}`}
+                {applying
+                  ? "Sending changes…"
+                  : dirtyRows.length === 0
+                    ? "Changes stream live as you drag"
+                    : `${dirtyRows.length} pending ${dirtyRows.length === 1 ? "change" : "changes"}`}
               </span>
               <div className="flex items-center gap-2">
                 <button

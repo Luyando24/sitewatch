@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSocket } from "../hooks/useSocket";
 import useScopedSites from "../hooks/useScopedSites";
 import { useEnvironmentQuery, qk } from "../hooks/queries";
+import AnimatedNumber from "../hooks/useAnimatedNumber";
 import { tidyMessage } from "../lib/labels";
 import { assessFlood, floodTrend, FLOOD_META, FLOOD_IMPACT } from "../lib/flood";
 import {
@@ -157,7 +158,7 @@ export default function Environment() {
         <div className="card p-4">
           <p className="text-xs font-medium text-slate-500">Temperature</p>
           <p className={`text-2xl font-medium mt-1 tabular-nums ${temp > 45 ? "text-red-600" : temp > 38 ? "text-amber-600" : "text-slate-900"}`}>
-            {temp.toFixed(1)}<span className="text-sm font-normal text-slate-500">°C</span>
+            <AnimatedNumber value={temp} format={(n) => n.toFixed(1)} /><span className="text-sm font-normal text-slate-500">°C</span>
           </p>
           {temp > 38 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mt-1.5">
@@ -170,14 +171,14 @@ export default function Environment() {
         <div className="card p-4">
           <p className="text-xs font-medium text-slate-500">Humidity</p>
           <p className="text-2xl font-medium mt-1 text-slate-900 tabular-nums">
-            {hum.toFixed(0)}<span className="text-sm font-normal text-slate-500">%</span>
+            <AnimatedNumber value={hum} format={(n) => n.toFixed(0)} /><span className="text-sm font-normal text-slate-500">%</span>
           </p>
         </div>
 
         <div className="card p-4">
           <p className="text-xs font-medium text-slate-500">Smoke</p>
           <p className={`text-2xl font-medium mt-1 tabular-nums ${smoke > 40 ? "text-red-600" : "text-slate-900"}`}>
-            {smoke.toFixed(0)}<span className="text-sm font-normal text-slate-500"> ppm</span>
+            <AnimatedNumber value={smoke} format={(n) => n.toFixed(0)} /><span className="text-sm font-normal text-slate-500"> ppm</span>
           </p>
           {smoke > 40 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mt-1.5">
@@ -227,7 +228,7 @@ export default function Environment() {
           <div>
             <p className="text-xs font-medium text-slate-500">Water level</p>
             <p className={`text-2xl font-medium mt-1 tabular-nums ${floodMeta.value}`}>
-              {waterLevel.toFixed(1)}
+              <AnimatedNumber value={waterLevel} format={(n) => n.toFixed(1)} />
               <span className="text-sm font-normal text-slate-500"> cm</span>
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">{TREND_LABEL[trend]} over the last readings</p>
@@ -235,7 +236,7 @@ export default function Environment() {
           <div>
             <p className="text-xs font-medium text-slate-500">Rainfall</p>
             <p className={`text-2xl font-medium mt-1 tabular-nums ${rainfall >= 20 ? "text-amber-700" : "text-slate-900"}`}>
-              {rainfall.toFixed(1)}
+              <AnimatedNumber value={rainfall} format={(n) => n.toFixed(1)} />
               <span className="text-sm font-normal text-slate-500"> mm/h</span>
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">

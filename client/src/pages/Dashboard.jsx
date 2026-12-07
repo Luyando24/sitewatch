@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import AnimatedNumber from "../hooks/useAnimatedNumber";
 import { useOverviewQuery, usePredictiveQuery, qk } from "../hooks/queries";
 import { alertLabel, tidyMessage } from "../lib/labels";
 import { assessFlood, FLOOD_META } from "../lib/flood";
@@ -138,7 +139,7 @@ export default function Dashboard() {
         />
         <KPICard
           label="Active alerts"
-          value={exec?.active_alerts || 0}
+          value={<AnimatedNumber value={exec?.active_alerts || 0} />}
           tone={critical > 0 ? "danger" : undefined}
           sub={`${critical} critical`}
         />
@@ -259,9 +260,18 @@ export default function Dashboard() {
                     <span className="text-xs font-medium text-slate-900">{f.site_id}</span>
                     <span className="text-xs text-slate-400 truncate">{f.name}</span>
                     <span className="text-xs text-slate-500 tabular-nums">
-                      · water {f.water_level == null ? "—" : `${f.water_level.toFixed(1)} cm`}
+                      {" · water "}
+                      {f.water_level == null ? "—" : (
+                        <>
+                          <AnimatedNumber value={f.water_level} format={(n) => n.toFixed(1)} /> cm
+                        </>
+                      )}
                       {" · rain "}
-                      {f.rainfall == null ? "—" : `${f.rainfall.toFixed(1)} mm/h`}
+                      {f.rainfall == null ? "—" : (
+                        <>
+                          <AnimatedNumber value={f.rainfall} format={(n) => n.toFixed(1)} /> mm/h
+                        </>
+                      )}
                       {f.weather ? ` · 6h ${f.weather.rain_next_6h_mm.toFixed(1)} mm` : ""}
                     </span>
                   </div>
