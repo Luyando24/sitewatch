@@ -1,5 +1,7 @@
 const express = require("express");
 const db = require("../db");
+const cache = require("../cache");
+const screens = require("../screens");
 const { requireAuth, canAccessSite, platformOrgId } = require("../auth");
 const router = express.Router();
 
@@ -237,6 +239,7 @@ router.post("/", requireAuth, async (req, res) => {
       }]);
     }
 
+    cache.invalidateAfterSiteChange(site.id);
     res.status(201).json(site);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -300,6 +303,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
       return res.status(500).json({ error: error.message });
     }
 
+    cache.invalidateAfterSiteChange(id);
     res.json(site);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -309,36 +313,14 @@ router.patch("/:id", requireAuth, async (req, res) => {
 // GET /api/sites — list sites the caller may see, with active alert counts
 router.get("/", requireAuth, async (req, res) => {
   try {
-    let query = db
-      .from("sites")
-      .select("*, owner:organizations!owner_org_id(name, type)")
-      .order("id");
-    if (req.auth.siteIds !== null) {
-      if (req.auth.siteIds.length === 0) return res.json([]);
-      query = query.in("id", req.auth.siteIds);
+    if (req.auth.siteIds !== null && req.auth.siteIds.length === 0) return res.json([]);
+    const key = `sites|${cache.scopeKey(req.auth)}`;
+    if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
+      cache.invalidate(key);
     }
-
-    const { data: sites, error } = await query;
-    if (error) return res.status(500).json({ error: error.message });
-
-    // Get active alert counts per site
-    const { data: alertCounts } = await db
-      .from("alerts")
-      .select("site_id")
-      .is("resolved_at", null)
-      .eq("acknowledged", false);
-
-    const counts = {};
-    (alertCounts || []).forEach((a) => {
-      counts[a.site_id] = (counts[a.site_id] || 0) + 1;
-    });
-
-    const result = sites.map((s) => ({
-      ...s,
-      active_alerts: counts[s.id] || 0,
-    }));
-
-    res.json(result);
+    const result = await cache.cached(key, () => screens.loadSites(req.auth));
+    cache.timing(res, result);
+    res.json(result.value);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -430,6 +412,36 @@ router.get("/:id/uptime", requireAuth, async (req, res) => {
       .single();
 
     res.json({ history, overall, sla_target: sla?.target_uptime_pct || 99.5, compliant: overall >= (sla?.target_uptime_pct || 99.5) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/sites/:id — decommission a tower. Readings, alerts, tenancies,
+// SLA targets and device credentials cascade with the row.
+router.delete("/:id", requireAuth, async (req, res) => {
+  try {
+    if (req.auth.role !== "super_admin") {
+      return res.status(403).json({ error: "Only the platform owner can delete a tower" });
+    }
+    const { id } = req.params;
+
+    const { data: site, error: readError } = await db
+      .from("sites")
+      .select("id, name")
+      .eq("id", id)
+      .maybeSingle();
+    if (readError) return res.status(500).json({ error: readError.message });
+    if (!site) return res.status(404).json({ error: "Tower not found" });
+
+    const { error } = await db.from("sites").delete().eq("id", id);
+    if (error) return res.status(500).json({ error: error.message });
+
+    const io = req.app.get("io");
+    if (io) io.emit("site_deleted", { siteId: id });
+
+    cache.invalidateAfterSiteChange(id);
+    res.json({ success: true, id, name: site.name });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

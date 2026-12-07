@@ -51,6 +51,12 @@ ASSISTANT_AI_MODEL_FALLBACK=allam-2-7b
 
 Both keys are server-side only. When they are missing or a provider is down, `/api/assistant` returns a rule-based summary built from the same telemetry, so the page keeps working. The assistant is read-only: it cannot change configuration or restart devices.
 
+### Predictive maintenance
+
+`GET /api/reports/predictive` scores each tower from its own telemetry: generator runtime against the service interval (`GENERATOR_SERVICE_INTERVAL_H`, default 250 h), runtime growth and projected service date, diesel level and burn-down, heat stress, grid failover frequency and equipment faults. The deterministic assessment always works and is returned immediately. When `GROQ_API_KEY` is set, passing `?ai=1` batches the top flagged towers to Groq and merges strict JSON plans (summary, dispatch actions, parts, confidence, time window); when `EXA_API_KEY` is set, each tower's leading signal also pulls reference guidance. The Reports page renders the computed plan first, then requests the AI pass and swaps it in when ready. Results are cached by scope and telemetry fingerprint for 30 minutes; **Refresh analysis** forces a recompute (`?refresh=1&ai=1`). Alerts remain independent: a `maintenance_due` alert still fires through the normal threshold path.
+
+Access is role-based. `super_admin` sees every tower on the platform. Every other account sees its organization's towers: `admin` and `operator` use their own organization (the platform organization when none is attached), `vendor` sees towers its organisation owns, and `isp` sees towers where it has active tenancy and is guided to escalate physical fixes to the tower operator. The `operator` role has no access to the assistant: the API returns `403` and the nav entry is hidden. HTTP responses and realtime socket events are both filtered to the caller's towers.
+
 ### Weather forecasts for flood detection (optional)
 
 Flood risk combines on-site water level and rainfall with an OpenWeather forecast for each tower coordinate. A free OpenWeather key is enough (5-day / 3-hour forecast):
@@ -60,8 +66,6 @@ OPENWEATHER_API_KEY=...
 ```
 
 Forecasts are fetched on demand and cached for 10 minutes. Forecast rain extends the flood-risk window on the Dashboard and Environment pages and feeds the assistant's risk factors. Weather alerts are not raised in the background — alerts come only from readings submitted through the Control Center and Demo controls. Without the key, flood scoring stays telemetry-only and the app runs unchanged.
-
-Access is role-based and organization-scoped. Every account — including `super_admin` and `admin` — only sees the towers of one organization: administrators use their own organization (the platform organization when none is attached), `vendor` sees towers their organisation owns, and `isp` sees towers where they have active tenancy and is guided to escalate physical fixes to the tower operator. The legacy `operator` role is scoped like the platform owner and has no access to the assistant: the API returns `403` and the nav entry is hidden. HTTP responses and realtime socket events are both filtered to the caller's towers.
 
 ### 2. Configure the database
 
@@ -138,8 +142,10 @@ Login is handled by **Supabase Auth**. Authorization roles live in `app_metadata
 
 | Role          | Access                                                        |
 |---------------|---------------------------------------------------------------|
-| `super_admin` / `admin` | Organization-scoped dashboard + Admin Demo Panel + `/api/admin` endpoints |
-| anything else (`operator`) | Dashboard only                                          |
+| `super_admin` | Every tower on the platform, across all vendor and ISP organizations, plus Admin Demo Panel + `/api/admin` endpoints |
+| `admin` | Its own organization's towers (the platform organization when no org is attached) + Admin Demo Panel + `/api/admin` endpoints |
+| `vendor` / `isp` / `org_admin` | Towers their organization owns (vendors) or rents (ISPs) |
+| `operator` | Its organization's towers, dashboard only |
 
 Create or reset the super admin at any time:
 

@@ -4,6 +4,7 @@
  */
 const express = require("express");
 const db = require("../db");
+const cache = require("../cache");
 const { checkThresholds } = require("../alerts");
 const { emitToSite } = require("../broadcast");
 const { authenticateToken, canAccessSite } = require("../auth");
@@ -88,6 +89,12 @@ async function handleSingleInjection(io, siteId, category, metric, value) {
   }
 }
 
+// The injected reading and any alert it opened must be visible to the next
+// screen read, including the active-alert counts in the sites payload.
+function invalidateAfterInjection(...siteIds) {
+  for (const id of new Set(siteIds)) cache.invalidateAfterReading(id);
+}
+
 // POST /api/admin/inject — inject a custom sensor reading
 router.post("/inject", allowManualSource, async (req, res) => {
   try {
@@ -102,6 +109,7 @@ router.post("/inject", allowManualSource, async (req, res) => {
 
     const io = req.app.get("io");
     await handleSingleInjection(io, site_id, category, metric, value);
+    invalidateAfterInjection(site_id);
 
     res.json({ success: true, site_id, category, metric, value });
   } catch (err) {
@@ -152,7 +160,8 @@ router.post("/scenario", allowManualSource, async (req, res) => {
     const steps = scenarios[scenario];
     if (!steps) return res.status(400).json({ error: `Unknown scenario: ${scenario}` });
 
-    const siteId = site_id || (req.auth.siteIds || [])[0];
+    const defaultSite = Array.isArray(req.auth.siteIds) ? req.auth.siteIds[0] : null;
+    const siteId = site_id || defaultSite;
     if (!siteId) return res.status(400).json({ error: "Choose a tower in your organization" });
     if (!canAccessSite(req.auth, siteId)) {
       return res.status(403).json({ error: "Forbidden" });
@@ -161,6 +170,7 @@ router.post("/scenario", allowManualSource, async (req, res) => {
     for (const step of steps) {
       await handleSingleInjection(io, siteId, step.category, step.metric, step.value);
     }
+    invalidateAfterInjection(siteId);
 
     res.json({ success: true, scenario, site_id: siteId });
   } catch (err) {

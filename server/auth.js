@@ -1,21 +1,33 @@
 /**
  * Auth + tenant scoping.
- * Roles live in Supabase app_metadata (server-controlled). Every caller —
- * including the platform owner — only sees the towers of one organization:
- *   super_admin / admin : their own organization's towers; the platform
+ * Roles live in Supabase app_metadata (server-controlled).
+ *   super_admin         : the platform owner — sees every tower on the platform
+ *   admin / operator    : their own organization's towers; the platform
  *                         organization when no org is attached
  *   vendor              : towers the organization owns (sites.owner_org_id)
  *   isp                 : towers where the organization holds active tenancy
  *   org_admin           : scoped the same way as the organization type it manages
- *   operator            : legacy role, scoped like the platform owner
  */
 const db = require("./db");
+const crypto = require("crypto");
 
 const ADMIN_ROLES = ["admin", "super_admin"];
 const PLATFORM_SCOPED_ROLES = ["admin", "super_admin", "operator"];
 
 const PLATFORM_ORG_TTL_MS = 60 * 1000;
 let platformOrgCache = { id: null, at: 0 };
+
+// `auth.getUser` is a network round trip to Supabase, paid on every API call.
+// Verification results are cached briefly per token so a screen that fires
+// several requests (or a client retry) does not re-verify each time. 30s keeps
+// revoked tokens and role changes from lingering long.
+const TOKEN_TTL_MS = 30 * 1000;
+const TOKEN_CACHE_MAX = 500;
+const tokenCache = new Map();
+
+function tokenCacheKey(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
 
 function roleFromUser(user) {
   const meta = user?.app_metadata || {};
@@ -80,9 +92,11 @@ async function scopedSiteIds(orgId, orgType) {
   return type === "isp" ? tenancySiteIds(orgId) : ownedSiteIds(orgId);
 }
 
-// Always returns an array of site ids. There is no "unrestricted" result:
-// even platform administrators are limited to their own organization.
+// Always returns an array of site ids, or null for the platform owner, who is
+// unrestricted. Every other role is limited to its own organization's towers.
 async function allowedSiteIds(role, orgId, orgType) {
+  if (role === "super_admin") return null;
+
   if (PLATFORM_SCOPED_ROLES.includes(role)) {
     if (orgId) return scopedSiteIds(orgId, orgType);
     const platformId = await platformOrgId();
@@ -105,6 +119,10 @@ function tokenFromReq(req) {
 }
 
 async function authenticateToken(token) {
+  const key = tokenCacheKey(token);
+  const cached = tokenCache.get(key);
+  if (cached && Date.now() - cached.at < TOKEN_TTL_MS) return cached.auth;
+
   const { data, error } = await db.auth.getUser(token);
   if (error) {
     console.warn("Auth token rejected:", error.message);
@@ -116,7 +134,7 @@ async function authenticateToken(token) {
   const orgType = orgTypeFromUser(data.user) || (orgId ? await orgTypeById(orgId) : null);
   const approvalStatus = data.user.app_metadata?.approval_status || "approved";
   const siteIds = await allowedSiteIds(role, orgId, orgType);
-  return {
+  const auth = {
     user: data.user,
     email: data.user.email,
     role,
@@ -126,6 +144,17 @@ async function authenticateToken(token) {
     siteIds,
     isAdmin: ADMIN_ROLES.includes(role),
   };
+
+  tokenCache.set(key, { auth, at: Date.now() });
+  if (tokenCache.size > TOKEN_CACHE_MAX) {
+    const excess = tokenCache.size - TOKEN_CACHE_MAX;
+    let dropped = 0;
+    for (const oldKey of tokenCache.keys()) {
+      tokenCache.delete(oldKey);
+      if (++dropped >= excess) break;
+    }
+  }
+  return auth;
 }
 
 async function requireAuth(req, res, next) {

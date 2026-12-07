@@ -5,8 +5,10 @@ require("dotenv").config({ path: require("path").join(__dirname, "..", ".env") }
 const express = require("express");
 const http = require("http");
 const cors = require("cors");
+const compression = require("compression");
 const { Server } = require("socket.io");
 const { authenticateToken } = require("./auth");
+const { ALL_SITES_ROOM } = require("./broadcast");
 
 const app = express();
 const server = http.createServer(app);
@@ -19,9 +21,11 @@ app.set("io", io);
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
+app.use(compression());
 app.use(express.json());
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
+app.use("/api", require("./routes/screens"));
 app.use("/api/sites", require("./routes/sites"));
 app.use("/api/readings", require("./routes/readings"));
 app.use("/api/alerts", require("./routes/alerts"));
@@ -38,8 +42,8 @@ app.get("/api/health", (req, res) => res.json({ status: "ok", ts: new Date().toI
 
 // ─── Socket.IO ────────────────────────────────────────────────────────────────
 // Sockets authenticate with the same access token as HTTP and join one room
-// per tower in their organization's scope. There is no all-sites room: even
-// platform administrators only receive events for their own towers.
+// per tower in their scope. The platform owner (super_admin) joins every tower
+// room; every other role stays inside its organization.
 io.on("connection", async (socket) => {
   console.log(`🔌 Client connected: ${socket.id}`);
 
@@ -48,7 +52,11 @@ io.on("connection", async (socket) => {
     try {
       const auth = await authenticateToken(token);
       if (auth && auth.approvalStatus !== "pending") {
-        (auth.siteIds || []).forEach((id) => socket.join(`site:${id}`));
+        if (auth.siteIds === null) {
+          socket.join(ALL_SITES_ROOM);
+        } else {
+          (auth.siteIds || []).forEach((id) => socket.join(`site:${id}`));
+        }
       }
     } catch (err) {
       console.error("Socket auth error:", err.message);

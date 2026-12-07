@@ -7,6 +7,16 @@ import {
 } from "recharts";
 
 const SEVERITY_LAMP = { critical: "bg-red-500", high: "bg-orange-500", medium: "bg-amber-500", low: "bg-slate-400" };
+const PRIORITY_LAMP = { critical: "bg-red-500", high: "bg-orange-500", medium: "bg-amber-500", low: "bg-slate-400" };
+const PRIORITY_TEXT = { critical: "text-red-600", high: "text-orange-600", medium: "text-amber-600", low: "text-slate-500" };
+
+function windowLabel(hours) {
+  if (hours === null || hours === undefined) return "Window open";
+  if (hours === 0) return "Dispatch now";
+  if (hours <= 24) return "Within 24 h";
+  if (hours <= 72) return "Within 3 days";
+  return `Within ${Math.round(hours / 24)} days`;
+}
 
 export default function Reports() {
   const [sla, setSla] = useState(null);
@@ -17,19 +27,20 @@ export default function Reports() {
   });
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [loading, setLoading] = useState(true);
+  const [predictiveLoading, setPredictiveLoading] = useState(true);
+  const [analysing, setAnalysing] = useState(false);
+  const [predictiveError, setPredictiveError] = useState(null);
   const [activeTab, setActiveTab] = useState("sla");
 
   const load = async () => {
     setLoading(true);
     try {
-      const [s, a, p] = await Promise.all([
+      const [s, a] = await Promise.all([
         api.getSLAReport({ from, to }),
         api.getAlerts({ limit: 50 }),
-        api.getPredictive(),
       ]);
       setSla(s);
       setAlerts(a);
-      setPredictive(p);
     } catch (err) {
       console.error(err);
     } finally {
@@ -37,7 +48,36 @@ export default function Reports() {
     }
   };
 
+  const loadPredictive = async (refresh = false) => {
+    setPredictiveLoading(true);
+    setPredictiveError(null);
+    try {
+      if (refresh) {
+        setAnalysing(true);
+        setPredictive((await api.getPredictive(true, true)) || []);
+        return;
+      }
+      const quick = (await api.getPredictive()) || [];
+      setPredictive(quick);
+      setPredictiveLoading(false);
+      // Second pass: the deterministic assessment renders first, then the
+      // Groq/Exa plan replaces it once the server finishes analysing.
+      if (quick.length && !quick.some((p) => p.ai?.used)) {
+        setAnalysing(true);
+        const enriched = (await api.getPredictive(false, true)) || [];
+        if (enriched.some((p) => p.ai?.used)) setPredictive(enriched);
+      }
+    } catch (err) {
+      console.error(err);
+      setPredictiveError(err.message || "Could not load the maintenance analysis");
+    } finally {
+      setAnalysing(false);
+      setPredictiveLoading(false);
+    }
+  };
+
   useEffect(() => { load(); }, [from, to]);
+  useEffect(() => { loadPredictive(); }, []);
 
   const handleExportCSV = () => {
     api.downloadSLACSV();
@@ -47,6 +87,8 @@ export default function Reports() {
     await api.acknowledgeAlert(id);
     setAlerts((prev) => prev.map((a) => a.id === id ? { ...a, acknowledged: true } : a));
   };
+
+  const aiItem = predictive.find((p) => p.ai?.used);
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
@@ -243,33 +285,117 @@ export default function Reports() {
       {/* Predictive Tab */}
       {activeTab === "predictive" && (
         <div className="space-y-3">
-          {predictive.length === 0 ? (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              {aiItem
+                ? `Plans drafted by ${aiItem.ai.model}.`
+                : analysing
+                  ? "Plans computed locally — drafting AI analysis…"
+                  : "Plans computed locally."}{" "}
+              Advisory only — confirm readings and conditions on site before dispatch.
+            </p>
+            <button
+              onClick={() => loadPredictive(true)}
+              disabled={predictiveLoading || analysing}
+              className="btn-secondary text-xs self-start sm:self-auto"
+            >
+              {predictiveLoading || analysing ? "Analysing…" : "Refresh analysis"}
+            </button>
+          </div>
+
+          {predictiveError && <p className="text-xs text-red-600">{predictiveError}</p>}
+
+          {predictiveLoading && predictive.length === 0 ? (
+            <div className="card p-12 text-center text-sm text-slate-500">Assessing tower telemetry…</div>
+          ) : predictive.length === 0 ? (
             <div className="card p-12 text-center text-sm text-slate-500 flex flex-col items-center justify-center">
               <svg className="w-8 h-8 text-slate-400 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              All generators within safe service thresholds
+              No maintenance actions indicated by current telemetry
             </div>
           ) : (
             predictive.map((p) => (
-              <div key={p.site_id} className="card p-4 flex items-start gap-4">
-                <div className={`p-2 rounded-lg flex-shrink-0 ${p.urgent ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-600"}`}>
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between gap-3 mb-1">
-                    <h3 className="text-sm font-medium text-slate-900">{p.site_name} · <span className="font-mono text-xs text-slate-500">{p.site_id}</span></h3>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                      <span className={`status-lamp ${p.urgent ? "bg-red-500" : "bg-amber-500"}`} />
-                      {p.urgent ? "Urgent" : "Service due"}
-                    </span>
+              <div key={p.site_id} className="card p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className={`status-lamp ${PRIORITY_LAMP[p.priority] || "bg-slate-400"}`} />
+                      <h3 className="text-sm font-medium text-slate-900">
+                        {p.site_name}
+                        <span className="font-mono text-xs text-slate-500 ml-2">{p.site_id}</span>
+                      </h3>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">{p.headline}</p>
                   </div>
-                  <p className="mt-2 text-xs text-slate-500">
-                    Generator runtime <span className="font-mono tabular-nums font-medium text-slate-800">{p.generator_runtime_h}h</span>
-                  </p>
+                  <div className="text-right flex-shrink-0">
+                    <p className={`text-xs font-medium capitalize ${PRIORITY_TEXT[p.priority] || "text-slate-500"}`}>
+                      {p.priority} priority
+                    </p>
+                    <p className="text-[11px] text-slate-500 tabular-nums">risk {p.score}</p>
+                  </div>
                 </div>
+
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+                  {(p.signals || []).slice(0, 3).map((signal) => (
+                    <p key={signal.key} className="text-xs text-slate-600">
+                      <span className="font-medium text-slate-700">{signal.label}</span> · {signal.detail}
+                    </p>
+                  ))}
+                </div>
+
+                {(p.projections?.generator_due_in_h !== null && p.projections?.generator_due_in_h !== undefined) ||
+                (p.projections?.fuel_hours_left !== null && p.projections?.fuel_hours_left !== undefined) ? (
+                  <p className="mt-2 text-xs text-slate-500 tabular-nums">
+                    {p.projections?.generator_due_in_h !== null && p.projections?.generator_due_in_h !== undefined
+                      ? p.projections.generator_due_in_h === 0
+                        ? "Generator service overdue"
+                        : `Generator service due in ${p.projections.generator_due_in_h} h`
+                      : null}
+                    {p.projections?.generator_due_in_h !== null &&
+                    p.projections?.generator_due_in_h !== undefined &&
+                    p.projections?.fuel_hours_left !== null &&
+                    p.projections?.fuel_hours_left !== undefined
+                      ? " · "
+                      : null}
+                    {p.projections?.fuel_hours_left !== null && p.projections?.fuel_hours_left !== undefined
+                      ? `Fuel for about ${p.projections.fuel_hours_left} h at the current burn`
+                      : null}
+                  </p>
+                ) : null}
+
+                <div className="mt-3 space-y-1">
+                  {(p.plan?.actions || []).map((action, index) => (
+                    <p key={index} className="text-xs text-slate-700 flex gap-2">
+                      <span className="text-slate-400 tabular-nums">{index + 1}.</span>
+                      <span>{action}</span>
+                    </p>
+                  ))}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                  <span>{p.ai?.used ? `AI plan · ${p.ai.model}` : "Computed plan"}</span>
+                  <span className="capitalize">Confidence {p.plan?.confidence}</span>
+                  <span>{windowLabel(p.plan?.window_hours)}</span>
+                  {p.plan?.parts?.length ? <span>Parts: {p.plan.parts.join(", ")}</span> : null}
+                </div>
+
+                {p.references?.length ? (
+                  <div className="mt-3 pt-3 border-t border-slate-100">
+                    <p className="text-[11px] font-medium text-slate-500 mb-1">Reference guidance</p>
+                    {p.references.map((reference) => (
+                      <a
+                        key={reference.url}
+                        href={reference.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block text-xs text-slate-600 hover:text-slate-900 hover:underline underline-offset-4 truncate"
+                      >
+                        {reference.title}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ))
           )}

@@ -83,21 +83,21 @@ async function request(model, messages, maxTokens, remainingMs) {
 }
 
 /**
- * @param {{messages: Array<{role: string, content: string}>, timeoutSeconds?: number}} options
+ * @param {{messages: Array<{role: string, content: string}>, timeoutSeconds?: number, maxTokens?: number}} options
  * @returns {Promise<{text: string, model: string} | null>}
  */
-async function complete({ messages, timeoutSeconds = 30 }) {
+async function complete({ messages, timeoutSeconds = 30, maxTokens } = {}) {
   if (!isConfigured()) return null;
 
   const candidates = models();
   if (!candidates.length) return null;
 
-  const maxTokens = Math.max(300, Number(process.env.ASSISTANT_AI_MAX_TOKENS || 900));
+  const outputTokens = Math.max(300, Number(maxTokens || process.env.ASSISTANT_AI_MAX_TOKENS || 900));
   const deadline = Date.now() + Math.max(10, timeoutSeconds) * 1000;
   const remainingMs = () => deadline - Date.now();
 
   for (const model of candidates) {
-    const text = await request(model, messages, maxTokens, remainingMs);
+    const text = await request(model, messages, outputTokens, remainingMs);
     if (text) return { text, model };
     if (remainingMs() < 3000) break;
   }

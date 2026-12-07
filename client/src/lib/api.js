@@ -64,12 +64,18 @@ async function download(path, filename) {
 }
 
 export const api = {
+  // Aggregate screen payloads (cached server-side, stale-while-revalidate)
+  getOverview: (fresh)      => request(`/api/overview${fresh ? "?fresh=1" : ""}`),
+  getEnvironment: (siteId, fresh) =>
+    request(`/api/environment/${encodeURIComponent(siteId)}${fresh ? "?fresh=1" : ""}`),
+
   // Sites
   getSites: ()              => request("/api/sites"),
   getSite: (id)             => request(`/api/sites/${id}`),
   getSiteUptime: (id, days) => request(`/api/sites/${id}/uptime?days=${days}`),
   createSite: (body)        => request("/api/sites", { method: "POST", body: JSON.stringify(body) }),
   updateSite: (id, body)    => request(`/api/sites/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSite: (id)          => request(`/api/sites/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // Readings
   getReadings: (params)     => request(`/api/readings?${new URLSearchParams(params)}`),
@@ -94,7 +100,13 @@ export const api = {
   getExecutive: ()          => request("/api/reports/executive"),
   getSLAReport: (params)    => request(`/api/reports/sla?${new URLSearchParams(params || {})}`),
   downloadSLACSV: ()        => download("/api/reports/sla/csv", `sla_report_${Date.now()}.csv`),
-  getPredictive: ()         => request("/api/reports/predictive"),
+  getPredictive: (refresh, ai) => {
+    const params = new URLSearchParams();
+    if (refresh) params.set("refresh", "1");
+    if (ai) params.set("ai", "1");
+    const qs = params.toString();
+    return request(`/api/reports/predictive${qs ? `?${qs}` : ""}`);
+  },
 
   // Network intelligence assistant
   getAssistantStatus: ()    => request("/api/assistant/status"),

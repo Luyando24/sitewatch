@@ -1,10 +1,10 @@
 const express = require("express");
 const db = require("../db");
+const cache = require("../cache");
+const screens = require("../screens");
 const { checkThresholds } = require("../alerts");
 const { requireAuth, canAccessSite } = require("../auth");
 const { emitToSite } = require("../broadcast");
-const { assessFlood, trendFrom } = require("../lib/flood");
-const { forecastsForSites } = require("../lib/weather");
 const settings = require("../lib/settings");
 const { authenticateDevice, touchDevice } = require("../lib/devices");
 const { parsePayload } = require("../lib/ingest");
@@ -67,22 +67,13 @@ router.get("/latest", requireAuth, async (req, res) => {
     if (!site_id) return res.status(400).json({ error: "site_id required" });
     if (!canAccessSite(req.auth, site_id)) return res.status(403).json({ error: "Forbidden" });
 
-    const { data, error } = await db
-      .from("readings")
-      .select("category, metric, value, unit, timestamp")
-      .eq("site_id", site_id)
-      .order("timestamp", { ascending: false })
-      .limit(300);
-
-    if (error) return res.status(500).json({ error: error.message });
-
-    const latest = {};
-    (data || []).forEach((r) => {
-      const k = `${r.category}:${r.metric}`;
-      if (!latest[k]) latest[k] = r;
-    });
-
-    res.json(Object.values(latest));
+    const key = `latest|site:${site_id}`;
+    if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
+      cache.invalidate(key);
+    }
+    const result = await cache.cached(key, () => screens.loadLatest(site_id));
+    cache.timing(res, result);
+    res.json(result.value);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -91,83 +82,15 @@ router.get("/latest", requireAuth, async (req, res) => {
 // GET /api/readings/flood-risk — current flood assessment per accessible site
 router.get("/flood-risk", requireAuth, async (req, res) => {
   try {
-    const siteIds = req.auth.siteIds;
-    if (siteIds !== null && siteIds.length === 0) return res.json([]);
+    if (req.auth.siteIds !== null && req.auth.siteIds.length === 0) return res.json([]);
 
-    let siteQuery = db.from("sites").select("id, name, latitude, longitude").order("id");
-    if (siteIds !== null) siteQuery = siteQuery.in("id", siteIds);
-    const { data: sites, error: sitesError } = await siteQuery;
-    if (sitesError) return res.status(500).json({ error: sitesError.message });
-    if (!sites?.length) return res.json([]);
-
-    const { data, error } = await db
-      .from("readings")
-      .select("site_id, metric, value, timestamp")
-      .eq("category", "environment")
-      .in("metric", ["rainfall", "water_level"])
-      .in("site_id", sites.map((s) => s.id))
-      .order("timestamp", { ascending: false })
-      .limit(sites.length * 60);
-
-    if (error) return res.status(500).json({ error: error.message });
-
-    const series = new Map(); // `${site}|${metric}` → newest-first rows
-    (data || []).forEach((row) => {
-      const key = `${row.site_id}|${row.metric}`;
-      const list = series.get(key) || [];
-      if (list.length < 12) list.push(row);
-      series.set(key, list);
-    });
-
-    const now = Date.now();
-    const forecasts = await forecastsForSites(sites);
-    const rows = sites.map((site) => {
-      const rain = series.get(`${site.id}|rainfall`) || [];
-      const water = series.get(`${site.id}|water_level`) || [];
-      const latestWater = water[0];
-      const latestRain = rain[0];
-      const waterLevel = latestWater ? Number(latestWater.value) : null;
-      const rainfall = latestRain ? Number(latestRain.value) : null;
-      const { level, score } = assessFlood({ waterLevel, rainfall });
-
-      // Weather forecast extends the risk window: heavy rain that has not
-      // reached the site yet still predicts flooding within the next hours.
-      const weather = forecasts[site.id] || null;
-      const forecastRate = weather
-        ? Math.max(Number(weather.max_rate_mm_h) || 0, (Number(weather.rain_next_6h_mm) || 0) / 6)
-        : 0;
-      const predicted = assessFlood({
-        waterLevel,
-        rainfall: Math.max(Number(rainfall) || 0, forecastRate),
-      });
-
-      const reportedAt =
-        [latestWater?.timestamp, latestRain?.timestamp].filter(Boolean).sort().pop() || null;
-      const ageMinutes = reportedAt ? Math.round((now - new Date(reportedAt).getTime()) / 60000) : null;
-
-      return {
-        site_id: site.id,
-        name: site.name,
-        water_level: waterLevel,
-        rainfall,
-        level,
-        score,
-        predicted_level: predicted.level,
-        predicted_score: predicted.score,
-        forecast_rate_mm_h: Math.round(forecastRate * 10) / 10,
-        weather,
-        trend: trendFrom(water.slice(0, 10).reverse().map((r) => Number(r.value))),
-        reported_at: reportedAt,
-        stale: ageMinutes === null || ageMinutes > 15,
-      };
-    });
-
-    rows.sort(
-      (a, b) =>
-        Math.max(b.score, b.predicted_score) - Math.max(a.score, a.predicted_score) ||
-        a.site_id.localeCompare(b.site_id)
-    );
-    res.json(rows);
+    const key = `flood|${cache.scopeKey(req.auth)}`;
+    if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
+      cache.invalidate(key);
+    }
+    const result = await cache.cached(key, () => screens.loadFloodRisk(req.auth));
+    cache.timing(res, result);
+    res.json(result.value);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -327,6 +250,7 @@ router.post("/submit", async (req, res) => {
     }
 
     await touchDevice(device);
+    cache.invalidateAfterReading(siteId);
     res.json({ success: true, site_id: siteId, accepted });
   } catch (err) {
     res.status(500).json({ error: err.message });

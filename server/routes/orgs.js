@@ -1,6 +1,7 @@
 const express = require("express");
 const crypto = require("crypto");
 const db = require("../db");
+const cache = require("../cache");
 const { requireAuth, requireRole } = require("../auth");
 const { createAccount } = require("../lib/accounts");
 const { normalizeAlertEmails, parseAlertEmailsInput } = require("../lib/alert-groups");
@@ -177,6 +178,7 @@ router.post("/", requireAuth, requireRole("super_admin"), async (req, res) => {
       return res.status(created.status).json({ error: created.error });
     }
 
+    cache.invalidateAfterTenancyChange();
     res.status(201).json({ org, user: created.user });
   } catch (err) {
     res.status(500).json({ error: err.message });

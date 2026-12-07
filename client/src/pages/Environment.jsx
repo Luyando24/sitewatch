@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSocket } from "../hooks/useSocket";
 import useScopedSites from "../hooks/useScopedSites";
+import { useEnvironmentQuery, qk } from "../hooks/queries";
 import { tidyMessage } from "../lib/labels";
 import { assessFlood, floodTrend, FLOOD_META, FLOOD_IMPACT } from "../lib/flood";
 import {
@@ -19,6 +20,17 @@ const ENV_ALERT_TYPES = new Set([
 ]);
 
 const TREND_LABEL = { rising: "Rising", falling: "Falling", steady: "Steady" };
+
+function toChartRows(rows, field, digits) {
+  return [...(rows || [])].reverse().map((r) => ({
+    time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+    [field]: +Number(r.value).toFixed(digits),
+  }));
+}
+
+function nowLabel() {
+  return new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
 
 function SensorStatus({ label, value, active, icon }) {
   return (
@@ -40,76 +52,69 @@ export default function Environment() {
   const [humData, setHumData] = useState([]);
   const [waterData, setWaterData] = useState([]);
   const [liveMetrics, setLiveMetrics] = useState({});
-  const [envAlerts, setEnvAlerts] = useState([]);
-  const [floodRow, setFloodRow] = useState(null);
-  const [loading, setLoading] = useState(true);
   const { on } = useSocket();
-  const { siteIds } = useScopedSites();
+  const { siteIds, siteOptions } = useScopedSites();
+  const queryClient = useQueryClient();
   const siteIdsKey = siteIds.join(",");
+
+  const { data } = useEnvironmentQuery(selectedSite);
 
   useEffect(() => {
     if (siteIds.length && !siteIds.includes(selectedSite)) setSelectedSite(siteIds[0]);
   }, [siteIdsKey]);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const [tempR, humR, waterR, latest, alerts, risk] = await Promise.all([
-        api.getReadings({ site_id: selectedSite, category: "environment", metric: "temperature", limit: 50 }),
-        api.getReadings({ site_id: selectedSite, category: "environment", metric: "humidity", limit: 50 }),
-        api.getReadings({ site_id: selectedSite, category: "environment", metric: "water_level", limit: 50 }),
-        api.getLatest(selectedSite),
-        api.getAlerts({ limit: 40 }),
-        api.getFloodRisk(),
-      ]);
+  // Seed tiles and charts from the cached/aggregate payload. A cached payload
+  // paints immediately on mount; the query then refreshes it in the background.
+  useEffect(() => {
+    if (!data) return;
+    setTempData(toChartRows(data.readings?.temperature, "temp", 1));
+    setHumData(toChartRows(data.readings?.humidity, "hum", 0));
+    setWaterData(toChartRows(data.readings?.water_level, "water", 1));
 
-      setTempData([...tempR].reverse().map((r) => ({
-        time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-        temp: +r.value.toFixed(1),
-      })));
-      setHumData([...humR].reverse().map((r) => ({
-        time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-        hum: +r.value.toFixed(0),
-      })));
-      setWaterData([...waterR].reverse().map((r) => ({
-        time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-        water: +r.value.toFixed(1),
-      })));
-
-      const lm = {};
-      latest.forEach((r) => { lm[`${r.category}:${r.metric}`] = r.value; });
-      setLiveMetrics(lm);
-      setEnvAlerts((alerts || []).filter((a) => ENV_ALERT_TYPES.has(a.type)));
-      setFloodRow((risk || []).find((r) => r.site_id === selectedSite) || null);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    const lm = {};
+    (data.latest || []).forEach((r) => { lm[`${r.category}:${r.metric}`] = r.value; });
+    setLiveMetrics(lm);
+  }, [data]);
 
   useEffect(() => {
     if (!selectedSite) return;
-    load();
-    const refresh = setInterval(load, 5 * 60 * 1000);
-    on("reading", ({ siteId, category, metric, value }) => {
+
+    on("reading", ({ siteId, category, metric, value, unit, timestamp }) => {
       if (siteId !== selectedSite) return;
       setLiveMetrics((prev) => ({ ...prev, [`${category}:${metric}`]: value }));
+
       if (category === "environment" && metric === "temperature") {
-        const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-        setTempData((prev) => [...prev.slice(-49), { time, temp: +value.toFixed(1) }]);
+        setTempData((prev) => [...prev.slice(-49), { time: nowLabel(), temp: +value.toFixed(1) }]);
       }
       if (category === "environment" && metric === "humidity") {
-        const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-        setHumData((prev) => [...prev.slice(-49), { time, hum: +value.toFixed(0) }]);
+        setHumData((prev) => [...prev.slice(-49), { time: nowLabel(), hum: +value.toFixed(0) }]);
       }
       if (category === "environment" && metric === "water_level") {
-        const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-        setWaterData((prev) => [...prev.slice(-49), { time, water: +value.toFixed(1) }]);
+        setWaterData((prev) => [...prev.slice(-49), { time: nowLabel(), water: +value.toFixed(1) }]);
       }
+
+      // Keep the cached payload coherent so returning to this tower paints the
+      // same reading without a round trip.
+      queryClient.setQueryData(qk.environment(siteId), (prev) => {
+        if (!prev) return prev;
+        const row = { category, metric, value, unit, timestamp };
+        const latest = [...(prev.latest || [])];
+        const idx = latest.findIndex((r) => r.category === category && r.metric === metric);
+        if (idx >= 0) latest[idx] = row;
+        else latest.push(row);
+        const readings = { ...prev.readings };
+        if (readings[metric]) readings[metric] = [row, ...readings[metric]].slice(0, 50);
+        return { ...prev, latest, readings };
+      });
     });
-    return () => clearInterval(refresh);
+
+    on("alert", () => {
+      queryClient.invalidateQueries({ queryKey: qk.environment(selectedSite) });
+    });
   }, [selectedSite]);
+
+  const envAlerts = (data?.alerts || []).filter((a) => ENV_ALERT_TYPES.has(a.type));
+  const floodRow = data?.flood || null;
 
   const temp = liveMetrics["environment:temperature"] || 0;
   const hum = liveMetrics["environment:humidity"] || 0;
@@ -143,7 +148,7 @@ export default function Environment() {
           disabled={siteIds.length === 0}
           className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-yellow-500 self-start sm:self-auto"
         >
-          {siteIds.map((s) => <option key={s} value={s}>{s}</option>)}
+          {siteOptions.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </div>
 

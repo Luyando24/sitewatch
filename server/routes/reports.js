@@ -1,6 +1,9 @@
 const express = require("express");
 const db = require("../db");
+const cache = require("../cache");
+const screens = require("../screens");
 const { requireAuth } = require("../auth");
+const predictive = require("../predictive");
 const router = express.Router();
 
 // Sites the caller may see (null siteIds = all). Returns rows for `cols`.
@@ -109,91 +112,28 @@ router.get("/sla/csv", requireAuth, async (req, res) => {
 // GET /api/reports/executive — portfolio KPIs
 router.get("/executive", requireAuth, async (req, res) => {
   try {
-    const { auth } = req;
-    const sites = await scopedSites(auth, "id, name, status");
-
-    let alertsQuery = db
-      .from("alerts")
-      .select("severity")
-      .is("resolved_at", null)
-      .eq("acknowledged", false);
-    if (auth.siteIds !== null) {
-      alertsQuery = alertsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
+    const key = `exec|${cache.scopeKey(req.auth)}`;
+    if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
+      cache.invalidate(key);
     }
-
-    let tenantsQuery = db.from("tenants").select("site_id, monthly_revenue").eq("active", true);
-    if (auth.orgType === "isp") {
-      tenantsQuery = auth.orgId ? tenantsQuery.eq("tenant_org_id", auth.orgId) : tenantsQuery.eq("tenant_org_id", "__none__");
-    } else if (auth.siteIds !== null) {
-      tenantsQuery = tenantsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
-    }
-
-    const { data: targets } = await db.from("sla_targets").select("*");
-    const { data: alerts } = await alertsQuery;
-    const { data: tenants } = await tenantsQuery;
-
-    const targetMap = {};
-    (targets || []).forEach((t) => (targetMap[t.site_id] = t.target_uptime_pct));
-
-    const upCount = (sites || []).filter((s) => s.status === "up").length;
-    const downCount = (sites || []).filter((s) => s.status === "down").length;
-    const degradedCount = (sites || []).filter((s) => s.status === "degraded").length;
-
-    const totalRevenue = (tenants || []).reduce((sum, t) => sum + (t.monthly_revenue || 0), 0);
-    const criticalAlerts = (alerts || []).filter((a) => a.severity === "critical").length;
-
-    res.json({
-      total_sites: (sites || []).length,
-      sites_up: upCount,
-      sites_down: downCount,
-      sites_degraded: degradedCount,
-      overall_uptime_pct: +((upCount / Math.max((sites || []).length, 1)) * 100).toFixed(1),
-      active_alerts: (alerts || []).length,
-      critical_alerts: criticalAlerts,
-      total_tenants: (tenants || []).length,
-      monthly_revenue: totalRevenue,
-    });
+    const result = await cache.cached(key, () => screens.loadExecutive(req.auth));
+    cache.timing(res, result);
+    res.json(result.value);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// GET /api/reports/predictive — maintenance flags
+// GET /api/reports/predictive — maintenance assessments.
+// Deterministic projections are always computed; AI plans and reference
+// guidance are added when Groq / Exa are configured. `?refresh=1` bypasses the
+// report and AI caches (used by the manual refresh action).
 router.get("/predictive", requireAuth, async (req, res) => {
   try {
-    const sites = await scopedSites(req.auth, "id, name");
-
-    const flags = await Promise.all(
-      (sites || []).map(async (site) => {
-        const { data } = await db
-          .from("readings")
-          .select("value, timestamp")
-          .eq("site_id", site.id)
-          .eq("category", "fuel")
-          .eq("metric", "generator_runtime")
-          .order("timestamp", { ascending: false })
-          .limit(1);
-
-        const runtime = data?.[0]?.value || 0;
-        const needsService = runtime > 200;
-        const urgent = runtime > 350;
-
-        return {
-          site_id: site.id,
-          site_name: site.name,
-          generator_runtime_h: +runtime.toFixed(1),
-          needs_service: needsService,
-          urgent,
-          message: urgent
-            ? `Generator runtime ${runtime.toFixed(0)}h — overdue for service`
-            : needsService
-            ? `Generator runtime ${runtime.toFixed(0)}h — service recommended`
-            : null,
-        };
-      })
-    );
-
-    res.json(flags.filter((f) => f.needs_service));
+    const flag = (name) =>
+      ["1", "true", "yes"].includes(String(req.query[name] || "").toLowerCase());
+    const flags = await predictive.getReport(req.auth, { force: flag("refresh"), ai: flag("ai") });
+    res.json(flags);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

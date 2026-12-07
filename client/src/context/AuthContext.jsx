@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { clearQueryCache } from "../lib/queryClient";
 
 const AuthContext = createContext(null);
 
@@ -69,7 +70,10 @@ export function AuthProvider({ children }) {
     });
 
     // Keep local state and the API token in sync with Supabase (incl. refreshes)
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // A different caller must never inherit the previous one's cached towers,
+      // whether the session ended on purpose or through a dead refresh token.
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") clearQueryCache();
       persist(mapSession(session));
     });
 
@@ -101,6 +105,7 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     if (supabase) await supabase.auth.signOut();
+    await clearQueryCache();
     persist(null);
   };
 

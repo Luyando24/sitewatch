@@ -1,33 +1,21 @@
-import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { useSitesQuery } from "./queries";
 
 // Accessible towers for the signed-in caller. The API already filters by
 // organization, so selectors built from this list never offer a tower the
-// caller cannot read.
+// caller cannot read. Backed by the shared sites query, so every selector on a
+// screen costs no extra request.
 export default function useScopedSites() {
-  const [sites, setSites] = useState([]);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    api
-      .getSites()
-      .then((rows) => {
-        if (active) setSites(rows || []);
-      })
-      .catch((err) => console.error(err))
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { data, isLoading } = useSitesQuery();
+  const sites = data || [];
 
   return {
     sites,
-    loaded,
+    loaded: !isLoading,
     siteIds: sites.map((site) => site.id),
+    siteOptions: sites.map((site) => ({
+      id: site.id,
+      label: site.name ? `${site.name} · ${site.id}` : site.id,
+    })),
     defaultSite: sites[0]?.id || "",
   };
 }

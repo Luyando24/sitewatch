@@ -1,5 +1,7 @@
 const express = require("express");
 const db = require("../db");
+const cache = require("../cache");
+const screens = require("../screens");
 const { requireAuth, canAccessSite } = require("../auth");
 const router = express.Router();
 
@@ -12,24 +14,15 @@ router.get("/", requireAuth, async (req, res) => {
       return res.status(403).json({ error: "Forbidden" });
     }
 
-    let query = db
-      .from("alerts")
-      .select("*")
-      .order("triggered_at", { ascending: false })
-      .limit(parseInt(limit));
-
-    if (req.auth.siteIds !== null) {
-      if (req.auth.siteIds.length === 0) return res.json([]);
-      query = query.in("site_id", req.auth.siteIds);
+    const filters = { site_id, severity, type, active, limit };
+    const key = screens.alertKey(req.auth, filters);
+    if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
+      cache.invalidate(key);
     }
-    if (site_id) query = query.eq("site_id", site_id);
-    if (severity) query = query.eq("severity", severity);
-    if (type) query = query.eq("type", type);
-    if (active === "true") query = query.is("resolved_at", null);
 
-    const { data, error } = await query;
-    if (error) return res.status(500).json({ error: error.message });
-    res.json(data || []);
+    const result = await cache.cached(key, () => screens.loadAlerts(req.auth, filters));
+    cache.timing(res, result);
+    res.json(result.value);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -53,6 +46,7 @@ router.patch("/:id/acknowledge", requireAuth, async (req, res) => {
       .single();
 
     if (error) return res.status(500).json({ error: error.message });
+    cache.invalidateAfterAlert();
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -76,6 +70,7 @@ router.patch("/:id/resolve", requireAuth, async (req, res) => {
       .single();
 
     if (error) return res.status(500).json({ error: error.message });
+    cache.invalidateAfterAlert();
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -85,26 +80,35 @@ router.patch("/:id/resolve", requireAuth, async (req, res) => {
 // GET /api/alerts/summary — portfolio-wide alert summary
 router.get("/summary", requireAuth, async (req, res) => {
   try {
-    let query = db
-      .from("alerts")
-      .select("site_id, severity, acknowledged, resolved_at")
-      .is("resolved_at", null);
-    if (req.auth.siteIds !== null) {
-      if (req.auth.siteIds.length === 0) {
-        return res.json({ total_active: 0, critical: 0, high: 0, medium: 0 });
-      }
-      query = query.in("site_id", req.auth.siteIds);
+    const key = `alerts|summary|${cache.scopeKey(req.auth)}`;
+    if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
+      cache.invalidate(key);
     }
 
-    const { data, error } = await query;
+    const result = await cache.cached(key, async () => {
+      let query = db
+        .from("alerts")
+        .select("site_id, severity, acknowledged, resolved_at")
+        .is("resolved_at", null);
+      if (req.auth.siteIds !== null) {
+        if (req.auth.siteIds.length === 0) {
+          return { total_active: 0, critical: 0, high: 0, medium: 0 };
+        }
+        query = query.in("site_id", req.auth.siteIds);
+      }
 
-    if (error) return res.status(500).json({ error: error.message });
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
 
-    const active = (data || []).filter((a) => !a.acknowledged).length;
-    const critical = (data || []).filter((a) => a.severity === "critical").length;
-    const high = (data || []).filter((a) => a.severity === "high").length;
+      const active = (data || []).filter((a) => !a.acknowledged).length;
+      const critical = (data || []).filter((a) => a.severity === "critical").length;
+      const high = (data || []).filter((a) => a.severity === "high").length;
 
-    res.json({ total_active: active, critical, high, medium: (data || []).length - critical - high });
+      return { total_active: active, critical, high, medium: (data || []).length - critical - high };
+    });
+
+    cache.timing(res, result);
+    res.json(result.value);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

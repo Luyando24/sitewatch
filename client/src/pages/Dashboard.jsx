@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import { useOverviewQuery, usePredictiveQuery, qk } from "../hooks/queries";
 import { alertLabel, tidyMessage } from "../lib/labels";
 import { assessFlood, FLOOD_META } from "../lib/flood";
 import { PieChart, Pie, Cell } from "recharts";
 
 const SEVERITY_COLOR = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#3b82f6" };
+const PRIORITY_LAMP = { critical: "bg-red-500", high: "bg-orange-500", medium: "bg-amber-500", low: "bg-slate-400" };
 const STATUS_COLORS = ["#10b981", "#f59e0b", "#ef4444"];
 const LEVEL_RANK = { normal: 0, watch: 1, warning: 2, critical: 3 };
 
@@ -27,74 +30,70 @@ function KPICard({ label, value, sub, tone }) {
 }
 
 export default function Dashboard() {
-  const [exec, setExec] = useState(null);
-  const [sites, setSites] = useState([]);
-  const [alerts, setAlerts] = useState([]);
-  const [predictive, setPredictive] = useState([]);
-  const [floodRisk, setFloodRisk] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, isLoading, dataUpdatedAt } = useOverviewQuery();
+  const { data: predictive = [] } = usePredictiveQuery();
+  const queryClient = useQueryClient();
   const { on } = useSocket();
 
-  const load = async () => {
-    try {
-      const [e, s, a, p, f] = await Promise.all([
-        api.getExecutive(),
-        api.getSites(),
-        api.getAlerts({ active: true, limit: 8 }),
-        api.getPredictive(),
-        api.getFloodRisk(),
-      ]);
-      setExec(e);
-      setSites(s);
-      setAlerts(a);
-      setPredictive(p);
-      setFloodRisk(f || []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const exec = data?.executive;
+  const sites = data?.sites || [];
+  const alerts = data?.alerts || [];
+  const floodRisk = data?.flood_risk || [];
 
   useEffect(() => {
-    load();
-    on("alert", () => load());
-    on("site_status", () => load());
+    const refreshFleet = () => {
+      queryClient.invalidateQueries({ queryKey: qk.overview });
+      queryClient.invalidateQueries({ queryKey: qk.sites });
+    };
+
+    on("alert", refreshFleet);
+    on("site_status", refreshFleet);
     on("reading", ({ siteId, category, metric, value }) => {
       if (category !== "environment" || (metric !== "rainfall" && metric !== "water_level")) return;
-      setFloodRisk((prev) =>
-        prev
-          .map((f) => {
-            if (f.site_id !== siteId) return f;
-            const next = { ...f, [metric]: value };
-            const current = assessFlood({ waterLevel: next.water_level, rainfall: next.rainfall });
-            const predicted = assessFlood({
-              waterLevel: next.water_level,
-              rainfall: Math.max(Number(next.rainfall) || 0, Number(next.forecast_rate_mm_h) || 0),
-            });
-            return {
-              ...next,
-              ...current,
-              predicted_level: predicted.level,
-              predicted_score: predicted.score,
-            };
-          })
-          .sort(
-            (a, b) =>
-              Math.max(b.score, b.predicted_score) - Math.max(a.score, a.predicted_score) ||
-              a.site_id.localeCompare(b.site_id)
-          )
-      );
+      queryClient.setQueryData(qk.overview, (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          flood_risk: prev.flood_risk
+            .map((f) => {
+              if (f.site_id !== siteId) return f;
+              const next = { ...f, [metric]: value };
+              const current = assessFlood({ waterLevel: next.water_level, rainfall: next.rainfall });
+              const predicted = assessFlood({
+                waterLevel: next.water_level,
+                rainfall: Math.max(Number(next.rainfall) || 0, Number(next.forecast_rate_mm_h) || 0),
+              });
+              return {
+                ...next,
+                ...current,
+                predicted_level: predicted.level,
+                predicted_score: predicted.score,
+              };
+            })
+            .sort(
+              (a, b) =>
+                Math.max(b.score, b.predicted_score) - Math.max(a.score, a.predicted_score) ||
+                a.site_id.localeCompare(b.site_id)
+            ),
+        };
+      });
     });
   }, []);
 
   const acknowledgeAlert = async (id) => {
     await api.acknowledgeAlert(id);
-    setAlerts((prev) => prev.filter((a) => a.id !== id));
+    queryClient.setQueryData(qk.overview, (prev) =>
+      prev ? { ...prev, alerts: prev.alerts.filter((a) => a.id !== id) } : prev
+    );
+    queryClient.invalidateQueries({ queryKey: qk.overview });
+    queryClient.invalidateQueries({ queryKey: qk.sites });
   };
 
-  if (loading) return <div className="p-8 text-sm text-slate-600">Loading dashboard...</div>;
+  if (isLoading) return <div className="p-8 text-sm text-slate-600">Loading dashboard...</div>;
 
+  const updated = dataUpdatedAt
+    ? new Date(dataUpdatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    : null;
   const total = exec?.total_sites || 0;
   const up = exec?.sites_up || 0;
   const degraded = exec?.sites_degraded || 0;
@@ -115,6 +114,7 @@ export default function Dashboard() {
         <div>
           <h1 className="page-title">Executive overview</h1>
           <p className="page-sub">Power, fuel, security and tenancy across every site</p>
+          {updated && <p className="text-[11px] text-slate-400 mt-1 tabular-nums">Updated {updated}</p>}
         </div>
         <Link to="/dashboard/reports" className="btn-secondary text-xs flex items-center self-start sm:self-auto">
           <svg className="w-4 h-4 mr-1 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -318,11 +318,23 @@ export default function Dashboard() {
                   <div className="flex items-center justify-between gap-2 mb-0.5">
                     <span className="text-xs font-medium text-slate-900">{p.site_name}</span>
                     <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                      <span className={`status-lamp ${p.urgent ? "bg-red-500" : "bg-amber-500"}`} />
-                      {p.urgent ? "Urgent" : "Service due"}
+                      <span
+                        className={`status-lamp ${
+                          p.priority ? PRIORITY_LAMP[p.priority] : p.urgent ? "bg-red-500" : "bg-amber-500"
+                        }`}
+                      />
+                      {p.priority ? `${p.priority} priority` : p.urgent ? "Urgent" : "Service due"}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500">{p.message}</p>
+                  <p className="text-xs text-slate-500">{p.headline || p.message}</p>
+                  {p.projections?.generator_due_in_h !== null &&
+                    p.projections?.generator_due_in_h !== undefined && (
+                      <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                        {p.projections.generator_due_in_h === 0
+                          ? "Generator service overdue"
+                          : `Generator service due in ${p.projections.generator_due_in_h} h`}
+                      </p>
+                    )}
                 </div>
               ))
             )}

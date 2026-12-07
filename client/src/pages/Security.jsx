@@ -31,7 +31,7 @@ export default function Security() {
   const [intrusionEvents, setIntrusionEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
-  const { siteIds } = useScopedSites();
+  const { siteIds, siteOptions } = useScopedSites();
   const siteIdsKey = siteIds.join(",");
 
   useEffect(() => {
@@ -93,7 +93,7 @@ export default function Security() {
           disabled={siteIds.length === 0}
           className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-yellow-500 self-start sm:self-auto"
         >
-          {siteIds.map((s) => <option key={s} value={s}>{s}</option>)}
+          {siteOptions.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </div>
 

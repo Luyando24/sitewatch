@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import { alertLabel, tidyMessage } from "../lib/labels";
@@ -52,6 +52,7 @@ function FuelGauge({ level }) {
 
 export default function SiteDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
   const [site, setSite] = useState(null);
   const [readings, setReadings] = useState([]);
@@ -63,6 +64,8 @@ export default function SiteDetail() {
   const [config, setConfig] = useState(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configNotice, setConfigNotice] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
   const { on } = useSocket();
 
   const loadSite = async () => {
@@ -144,6 +147,22 @@ export default function SiteDetail() {
     }
   };
 
+  const deleteTower = async () => {
+    const ok = window.confirm(
+      `Delete ${site.name} (${site.id})?\n\nIts readings, alerts, tenancies and device credentials are deleted with it. This cannot be undone.`
+    );
+    if (!ok) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteSite(site.id);
+      navigate("/dashboard/sites");
+    } catch (err) {
+      setDeleteError(err.message || "Could not delete tower");
+      setDeleting(false);
+    }
+  };
+
   if (loading) return <div className="p-8 text-sm text-slate-600">Loading site...</div>;
   if (!site) return <div className="p-8 text-sm text-red-400">Site not found</div>;
 
@@ -161,6 +180,7 @@ export default function SiteDetail() {
     (["vendor", "org_admin"].includes(user?.role) &&
       Boolean(user?.orgId) &&
       user.orgId === site.owner_org_id);
+  const isPlatformOwner = user?.role === "super_admin";
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
@@ -181,6 +201,15 @@ export default function SiteDetail() {
             <button onClick={() => setEditing(true)} className="btn-secondary text-xs px-3 py-1.5">
               Edit tower
             </button>
+            {isPlatformOwner && (
+              <button
+                onClick={deleteTower}
+                disabled={deleting}
+                className="text-xs font-medium text-red-600 hover:text-red-700 disabled:opacity-60"
+              >
+                {deleting ? "Deleting…" : "Delete tower"}
+              </button>
+            )}
             {alerts.length > 0 && (
               <span className="text-xs text-slate-500">
                 <span className="font-mono tabular-nums text-slate-700">{alerts.length}</span> active alerts
@@ -193,6 +222,8 @@ export default function SiteDetail() {
           </div>
         </div>
       </div>
+
+      {deleteError && <p className="text-xs text-red-600">{deleteError}</p>}
 
       {/* Uptime banner */}
       {uptime && (

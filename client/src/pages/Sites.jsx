@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSocket } from "../hooks/useSocket";
 import { useAuth } from "../context/AuthContext";
+import { useSitesQuery, qk } from "../hooks/queries";
 import SiteFormModal from "../components/SiteFormModal";
 
 const STATUS_CONFIG = {
@@ -13,33 +14,25 @@ const STATUS_CONFIG = {
 
 export default function Sites() {
   const { isIsp } = useAuth();
-  const [sites, setSites] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, isLoading } = useSitesQuery();
+  const sites = data || [];
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
   const { on } = useSocket();
-
-  const load = async () => {
-    try {
-      const data = await api.getSites();
-      setSites(data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const queryClient = useQueryClient();
 
   useEffect(() => {
-    load();
     on("site_status", ({ siteId, status }) => {
-      setSites((prev) => prev.map((s) => s.id === siteId ? { ...s, status } : s));
+      queryClient.setQueryData(qk.sites, (prev) =>
+        (prev || []).map((s) => (s.id === siteId ? { ...s, status } : s))
+      );
+      queryClient.invalidateQueries({ queryKey: qk.overview });
     });
   }, []);
 
   const filtered = filter === "all" ? sites : sites.filter((s) => s.status === filter);
 
-  if (loading) return <div className="p-8 text-sm text-slate-600">Loading sites...</div>;
+  if (isLoading) return <div className="p-8 text-sm text-slate-600">Loading sites...</div>;
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
@@ -147,7 +140,11 @@ export default function Sites() {
       {creating && (
         <SiteFormModal
           onClose={() => setCreating(false)}
-          onSaved={() => { setCreating(false); load(); }}
+          onSaved={() => {
+            setCreating(false);
+            queryClient.invalidateQueries({ queryKey: qk.sites });
+            queryClient.invalidateQueries({ queryKey: qk.overview });
+          }}
         />
       )}
     </div>
