@@ -6,9 +6,13 @@
  */
 const ALL_SITES_ROOM = "scope:platform";
 
-function emitToSite(io, siteId, event, payload) {
+// `platformRoom: false` keeps an event out of the super-admin stream, which is
+// how tenant-tower alerts avoid notifying the platform owner.
+function emitToSite(io, siteId, event, payload, { platformRoom = true } = {}) {
   if (!io) return;
-  io.to(`site:${siteId}`).to(ALL_SITES_ROOM).emit(event, payload);
+  const target = io.to(`site:${siteId}`);
+  if (platformRoom) target.to(ALL_SITES_ROOM);
+  target.emit(event, payload);
 }
 
 module.exports = { emitToSite, ALL_SITES_ROOM };

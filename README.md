@@ -36,7 +36,7 @@ RESEND_API_KEY=re_...
 ALERT_EMAIL_FROM=SiteWatch 360 <onboarding@resend.dev>
 ALERT_EMAIL_TO=ops@example.com
 ```
-`ALERT_EMAIL_FROM` must use a domain verified in Resend; `onboarding@resend.dev` works for testing to the Resend account owner's address. When the key or recipients are unset, email sending is skipped and the app keeps running.
+`ALERT_EMAIL_FROM` must use a domain verified in Resend; `onboarding@resend.dev` works for testing to the Resend account owner's address. `ALERT_EMAIL_TO` only covers towers owned by the platform organization — alerts on tenant-owned towers go to their owner and tenancy organizations' routed addresses (Alert routing page), never to the platform owner's global mailbox. When the key or recipients are unset, email sending is skipped and the app keeps running.
 
 ### Network intelligence assistant (optional)
 

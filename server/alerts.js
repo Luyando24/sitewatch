@@ -3,7 +3,7 @@
  * Emits alerts via the io socket for immediate frontend notification.
  */
 const db = require("./db");
-const { emitToSite } = require("./broadcast");
+const { emitToSite, ALL_SITES_ROOM } = require("./broadcast");
 const { sendAlertEmail } = require("./notifications");
 const { alertGroup } = require("./lib/alert-groups");
 
@@ -137,35 +137,42 @@ async function checkThresholds(io, siteId, category, metric, value) {
   await raiseAlert(io, alert);
 }
 
-// Email routing is per organization: the tower owner receives the groups it
-// subscribes to, and so does every ISP with an active tenancy at the site.
-async function orgAlertRecipients(siteId, type) {
-  const group = alertGroup(type);
-  if (!group) return [];
-
+// Who hears about an alert: the tower owner and every ISP with an active
+// tenancy, using each organization's routed addresses. `platformOwned` says
+// whether the tower belongs to the platform organization — only then does the
+// platform owner (super admin room and global ALERT_EMAIL_TO list) hear it.
+async function alertAudience(siteId, type) {
   const [{ data: site }, { data: tenancies }] = await Promise.all([
-    db.from("sites").select("owner_org_id").eq("id", siteId).maybeSingle(),
+    db
+      .from("sites")
+      .select("owner_org_id, owner:organizations!owner_org_id(type)")
+      .eq("id", siteId)
+      .maybeSingle(),
     db.from("tenants").select("tenant_org_id").eq("site_id", siteId).eq("active", true),
   ]);
+
+  const platformOwned = site?.owner?.type === "platform";
+  const group = alertGroup(type);
+  if (!group) return { emails: [], platformOwned };
 
   const orgIds = [...new Set([
     site?.owner_org_id,
     ...(tenancies || []).map((t) => t.tenant_org_id),
   ].filter(Boolean))];
-  if (!orgIds.length) return [];
+  if (!orgIds.length) return { emails: [], platformOwned };
 
   const { data: orgs, error } = await db
     .from("organizations")
     .select("id, alert_emails")
     .in("id", orgIds);
-  if (error) return []; // alert_emails column not provisioned yet
+  if (error) return { emails: [], platformOwned }; // alert_emails column not provisioned yet
 
   const emails = [];
   (orgs || []).forEach((org) => {
     const list = org.alert_emails?.[group];
     if (Array.isArray(list)) emails.push(...list);
   });
-  return emails;
+  return { emails, platformOwned };
 }
 
 // Persist, broadcast and email an alert raised by a threshold check.
@@ -184,10 +191,15 @@ async function raiseAlert(io, alert) {
 
     console.log(`🚨 [${alert.site_id}] ${alert.severity.toUpperCase()} alert: ${alert.message}`);
     if (io) {
-      emitToSite(io, alert.site_id, "alert", data);
+      emitToSite(io, alert.site_id, "alert", data, { platformRoom: false });
     }
-    orgAlertRecipients(alert.site_id, alert.type)
-      .then((emails) => sendAlertEmail(data, emails))
+    alertAudience(alert.site_id, alert.type)
+      .then((audience) => {
+        // The platform owner hears tenant-tower alerts only when the tower is
+        // owned by the platform organization.
+        if (io && audience.platformOwned) io.to(ALL_SITES_ROOM).emit("alert", data);
+        return sendAlertEmail(data, audience.emails, { includeGlobal: audience.platformOwned });
+      })
       .catch((err) => console.error("Alert recipients error:", err.message));
     return data;
   } catch (err) {

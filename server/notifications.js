@@ -17,8 +17,9 @@ function parseList(value) {
     .filter(Boolean);
 }
 
-function collectRecipients(extra = []) {
-  const all = [...parseList(process.env.ALERT_EMAIL_TO), ...extra.map((s) => String(s || "").trim().toLowerCase())];
+function collectRecipients(extra = [], includeGlobal = true) {
+  const global = includeGlobal ? parseList(process.env.ALERT_EMAIL_TO) : [];
+  const all = [...global, ...extra.map((s) => String(s || "").trim().toLowerCase())];
   return [...new Set(all.filter(Boolean))];
 }
 
@@ -56,8 +57,10 @@ function escapeHtml(value) {
   })[c]);
 }
 
-async function sendAlertEmail(alert, extraRecipients = []) {
-  const to = collectRecipients(extraRecipients);
+// `includeGlobal` is false for tenant-owned towers: the platform owner's
+// ALERT_EMAIL_TO mailbox only covers towers owned by the platform organization.
+async function sendAlertEmail(alert, extraRecipients = [], { includeGlobal = true } = {}) {
+  const to = collectRecipients(extraRecipients, includeGlobal);
   if (!isEnabled() || !to.length) {
     if (!disabledNoticeShown) {
       console.log("Email alerts disabled — set RESEND_API_KEY and ALERT_EMAIL_TO or organization alert routing to enable");
