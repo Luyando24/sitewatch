@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import useScopedSites from "../hooks/useScopedSites";
+import { useAuth } from "../context/AuthContext";
 import { alertLabel, tidyMessage } from "../lib/labels";
 import { detectFaces, drawFaceBoxes, faceCheckSupported } from "../lib/face";
 
@@ -11,6 +12,10 @@ const MAX_EVENTS = 40;
 // one entry per burst instead of one per frame.
 const EVENT_COOLDOWN_MS = 8000;
 const FACE_SCAN_MS = 1500;
+// The capture frame is relayed once a second; a viewer treats anything older
+// than a few seconds as a dead channel.
+const PUBLISH_MS = 1000;
+const REMOTE_STALE_MS = 5000;
 
 const SOURCE_LABEL = { intrusion: "Intrusion", motion: "Motion", manual: "Manual" };
 const KIND_LAMP = { intrusion: "bg-red-500", motion: "bg-amber-500", alert: "bg-red-500" };
@@ -21,7 +26,10 @@ function timeLabel(value) {
 }
 
 export default function Cctv() {
-  const { connected, on } = useSocket();
+  // Only the platform owner's browser captures. Every other role watches the
+  // channel that the owner broadcasts for the selected tower.
+  const { isSuperAdmin } = useAuth();
+  const { socket, connected, on } = useSocket();
   const { sites, siteIds, siteOptions } = useScopedSites();
 
   const [siteId, setSiteId] = useState("");
@@ -29,6 +37,7 @@ export default function Cctv() {
   const [cameraError, setCameraError] = useState("");
   const [events, setEvents] = useState([]);
   const [shots, setShots] = useState([]);
+  const [remote, setRemote] = useState(null);
   const [flash, setFlash] = useState(false);
   const [clock, setClock] = useState(() => new Date());
   const [faceApiSupported] = useState(faceCheckSupported);
@@ -41,6 +50,7 @@ export default function Cctv() {
   const wantedRef = useRef(false);
   const sessionRef = useRef(0);
   const faceBusyRef = useRef(false);
+  const faceCountRef = useRef(0);
   const flashTimerRef = useRef(null);
   const lastSensorEventRef = useRef({});
   const lastShotRef = useRef({});
@@ -48,6 +58,8 @@ export default function Cctv() {
   const site = sites.find((s) => s.id === siteId) || null;
   const siteLabel = site ? `${site.name} · ${site.id}` : siteId || "No tower selected";
   const siteIdsKey = siteIds.join(",");
+  const remoteAge = remote ? clock.getTime() - remote.at : Infinity;
+  const remoteOnline = Boolean(remote?.image) && remoteAge < REMOTE_STALE_MS;
 
   useEffect(() => {
     if (siteIds.length && !siteIds.includes(siteId)) setSiteId(siteIds[0]);
@@ -70,6 +82,7 @@ export default function Cctv() {
     if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     setCamera("off");
     setFaceCount(0);
+    faceCountRef.current = 0;
   }, []);
 
   const startCamera = useCallback(() => {
@@ -135,11 +148,13 @@ export default function Cctv() {
     return promise;
   }, []);
 
-  // A CCTV screen is a live monitor, so the feed opens on arrival.
+  // A CCTV screen is a live monitor, so the feed opens on arrival — but only
+  // on the platform owner's browser, which is the capture source.
   useEffect(() => {
+    if (!isSuperAdmin) return;
     startCamera().catch(() => {});
     return () => stopCamera();
-  }, [startCamera, stopCamera]);
+  }, [isSuperAdmin, startCamera, stopCamera]);
 
   useEffect(
     () => () => {
@@ -209,7 +224,7 @@ export default function Cctv() {
 
       if (now - (lastShotRef.current[source] || 0) >= EVENT_COOLDOWN_MS) {
         lastShotRef.current[source] = now;
-        if (streamRef.current) capture({ source, siteId: r.siteId });
+        if (isSuperAdmin && streamRef.current) capture({ source, siteId: r.siteId });
       }
     });
     on("alert", (a) => {
@@ -225,7 +240,7 @@ export default function Cctv() {
         siteId: a.site_id,
       });
     });
-  }, [siteId]);
+  }, [siteId, isSuperAdmin]);
 
   // Seed the timeline with recorded intrusion alerts for the selected tower.
   useEffect(() => {
@@ -257,7 +272,7 @@ export default function Cctv() {
 
   // Real-time face overlay: scan the live frame and outline what is seen.
   useEffect(() => {
-    if (camera !== "live" || !faceApiSupported) return;
+    if (!isSuperAdmin || camera !== "live" || !faceApiSupported) return;
     let cancelled = false;
 
     const scan = async () => {
@@ -274,6 +289,7 @@ export default function Cctv() {
           const ctx = canvas.getContext("2d");
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           drawFaceBoxes(ctx, result.boxes);
+          faceCountRef.current = result.count;
           setFaceCount(result.count);
         }
       } finally {
@@ -289,7 +305,50 @@ export default function Cctv() {
       const canvas = overlayRef.current;
       if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [camera, faceApiSupported]);
+  }, [isSuperAdmin, camera, faceApiSupported]);
+
+  // The owner's browser is the capture source; it publishes a still frame once
+  // a second so tenant screens watch the same channel in near real time.
+  useEffect(() => {
+    if (!isSuperAdmin || camera !== "live" || !socket || !siteId) return;
+    const canvas = document.createElement("canvas");
+
+    const send = () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      const width = 640;
+      const height = Math.round((video.videoHeight / video.videoWidth) * width);
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext("2d").drawImage(video, 0, 0, width, height);
+      socket.emit("cctv:frame", {
+        siteId,
+        image: canvas.toDataURL("image/jpeg", 0.6),
+        faces: faceCountRef.current,
+        live: true,
+      });
+    };
+
+    const timer = setInterval(send, PUBLISH_MS);
+    send();
+    return () => {
+      clearInterval(timer);
+      socket.emit("cctv:frame", { siteId, live: false });
+    };
+  }, [isSuperAdmin, camera, socket, siteId]);
+
+  // Viewer side: subscribe to the channel and show the owner's frames.
+  useEffect(() => {
+    if (isSuperAdmin || !siteId) {
+      setRemote(null);
+      return;
+    }
+    on("cctv:frame", (frame) => {
+      if (frame?.siteId !== siteId) return;
+      setRemote(frame.live ? frame : { siteId, at: frame.at, image: null, faces: 0 });
+    });
+    if (socket && connected) socket.emit("cctv:request", { siteId });
+  }, [isSuperAdmin, siteId, socket, connected]);
 
   const toggleCamera = () => {
     if (camera === "off") startCamera().catch(() => {});
@@ -301,7 +360,11 @@ export default function Cctv() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="page-title">CCTV</h1>
-          <p className="page-sub">Live camera footage for the tower this device is watching</p>
+          <p className="page-sub">
+            {isSuperAdmin
+              ? "Capture channel for the selected tower; tenant screens watch it live"
+              : "Live channel broadcast by the platform operator"}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
@@ -330,23 +393,33 @@ export default function Cctv() {
             </div>
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                <span className={`status-lamp ${camera === "live" ? "bg-emerald-500" : "bg-slate-300"}`} />
-                {camera === "live" ? "Streaming" : camera === "starting" ? "Starting" : "Off"}
+                <span
+                  className={`status-lamp ${
+                    (isSuperAdmin ? camera === "live" : remoteOnline) ? "bg-emerald-500" : "bg-slate-300"
+                  }`}
+                />
+                {isSuperAdmin
+                  ? camera === "live" ? "Streaming" : camera === "starting" ? "Starting" : "Off"
+                  : remoteOnline ? "Streaming" : "Offline"}
               </span>
-              <button
-                onClick={() => capture({ source: "manual", siteId })}
-                disabled={camera !== "live"}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-50"
-              >
-                Snapshot
-              </button>
-              <button
-                onClick={toggleCamera}
-                disabled={camera === "starting"}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-50"
-              >
-                {camera === "off" ? "Start camera" : "Stop camera"}
-              </button>
+              {isSuperAdmin && (
+                <>
+                  <button
+                    onClick={() => capture({ source: "manual", siteId })}
+                    disabled={camera !== "live"}
+                    className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-50"
+                  >
+                    Snapshot
+                  </button>
+                  <button
+                    onClick={toggleCamera}
+                    disabled={camera === "starting"}
+                    className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-50"
+                  >
+                    {camera === "off" ? "Start camera" : "Stop camera"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -356,61 +429,115 @@ export default function Cctv() {
                 flash ? "ring-2 ring-red-500" : "ring-1 ring-slate-200"
               }`}
             >
-              <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
-              <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
-
-              {camera === "starting" && (
-                <div className="absolute inset-0 flex items-center justify-center text-xs text-white/70">
-                  Starting camera…
-                </div>
-              )}
-
-              {camera === "off" && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                  <svg className="w-8 h-8 text-white/25" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                  </svg>
-                  <p className="text-xs font-medium text-white/70 mt-2">Camera off</p>
-                  <button
-                    onClick={() => startCamera().catch(() => {})}
-                    className="mt-2 text-[11px] font-medium text-slate-900 bg-white/90 hover:bg-white rounded px-2 py-1"
-                  >
-                    Start camera
-                  </button>
-                </div>
-              )}
-
-              {camera === "live" && (
+              {isSuperAdmin ? (
                 <>
-                  <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 text-[10px] font-medium text-white bg-black/55 rounded px-2 py-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                    REC
-                  </span>
-                  <span className="absolute top-2 right-2 text-[11px] font-mono tabular-nums text-white/80 bg-black/55 rounded px-2 py-1">
-                    {clock.toLocaleTimeString("en-GB")} · {clock.toLocaleDateString("en-GB")}
-                  </span>
-                  <span className="absolute bottom-2 left-2 text-[10px] font-medium text-white/70 bg-black/55 rounded px-2 py-1">
-                    {siteLabel}
-                  </span>
-                  {faceApiSupported && (
-                    <span
-                      className={`absolute bottom-2 right-2 text-[10px] font-medium rounded px-2 py-1 ${
-                        faceCount > 0 ? "text-slate-950 bg-[#FFCC00]" : "text-white/70 bg-black/55"
+                  <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
+                  <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+
+                  {camera === "starting" && (
+                    <div className="absolute inset-0 flex items-center justify-center text-xs text-white/70">
+                      Starting camera…
+                    </div>
+                  )}
+
+                  {camera === "off" && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                      <svg className="w-8 h-8 text-white/25" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                      <p className="text-xs font-medium text-white/70 mt-2">Camera off</p>
+                      <button
+                        onClick={() => startCamera().catch(() => {})}
+                        className="mt-2 text-[11px] font-medium text-slate-900 bg-white/90 hover:bg-white rounded px-2 py-1"
+                      >
+                        Start camera
+                      </button>
+                    </div>
+                  )}
+
+                  {camera === "live" && (
+                    <>
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 text-[10px] font-medium text-white bg-black/55 rounded px-2 py-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                        REC
+                      </span>
+                      <span className="absolute top-2 right-2 text-[11px] font-mono tabular-nums text-white/80 bg-black/55 rounded px-2 py-1">
+                        {clock.toLocaleTimeString("en-GB")} · {clock.toLocaleDateString("en-GB")}
+                      </span>
+                      <span className="absolute bottom-2 left-2 text-[10px] font-medium text-white/70 bg-black/55 rounded px-2 py-1">
+                        {siteLabel}
+                      </span>
+                      {faceApiSupported && (
+                        <span
+                          className={`absolute bottom-2 right-2 text-[10px] font-medium rounded px-2 py-1 ${
+                            faceCount > 0 ? "text-slate-950 bg-[#FFCC00]" : "text-white/70 bg-black/55"
+                          }`}
+                        >
+                          {faceCount === 0 ? "No faces" : faceCount === 1 ? "1 face" : `${faceCount} faces`}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  {remote?.image && (
+                    <img
+                      src={remote.image}
+                      alt={`Live CCTV channel for ${siteLabel}`}
+                      className={`w-full h-full object-cover transition-opacity ${
+                        remoteOnline ? "opacity-100" : "opacity-40"
                       }`}
-                    >
-                      {faceCount === 0 ? "No faces" : faceCount === 1 ? "1 face" : `${faceCount} faces`}
-                    </span>
+                    />
+                  )}
+
+                  {!remoteOnline && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                      <svg className="w-8 h-8 text-white/25" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                      <p className="text-xs font-medium text-white/70 mt-2">
+                        {remote ? "Channel offline" : "Waiting for the platform operator"}
+                      </p>
+                      <p className="text-[11px] text-white/45 mt-1 max-w-[260px]">
+                        {remote
+                          ? "No live frames are arriving from the platform operator"
+                          : "This tower's channel starts when the platform owner opens it"}
+                      </p>
+                    </div>
+                  )}
+
+                  {remoteOnline && (
+                    <>
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 text-[10px] font-medium text-white bg-black/55 rounded px-2 py-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                        LIVE
+                      </span>
+                      <span className="absolute top-2 right-2 text-[11px] font-mono tabular-nums text-white/80 bg-black/55 rounded px-2 py-1">
+                        {new Date(remote.at).toLocaleTimeString("en-GB")} · {new Date(remote.at).toLocaleDateString("en-GB")}
+                      </span>
+                      <span className="absolute bottom-2 left-2 text-[10px] font-medium text-white/70 bg-black/55 rounded px-2 py-1">
+                        {siteLabel}
+                      </span>
+                      {remote.faces > 0 && (
+                        <span className="absolute bottom-2 right-2 text-[10px] font-medium rounded px-2 py-1 text-slate-950 bg-[#FFCC00]">
+                          {remote.faces === 1 ? "1 face" : `${remote.faces} faces`}
+                        </span>
+                      )}
+                    </>
                   )}
                 </>
               )}
             </div>
 
-            {cameraError && <p className="text-xs text-red-600">{cameraError}</p>}
+            {isSuperAdmin && cameraError && <p className="text-xs text-red-600">{cameraError}</p>}
 
             <p className="text-[11px] text-slate-500">
-              The feed is this browser's camera. Frames are never uploaded — snapshots stay in this tab.
+              {isSuperAdmin
+                ? "This browser's camera is the capture source. Frames stream to tenant screens for the selected tower and are not stored on the server."
+                : "Live from the platform operator's camera. Nothing is recorded on this device."}
             </p>
-            {!faceApiSupported && camera === "live" && (
+            {isSuperAdmin && !faceApiSupported && camera === "live" && (
               <p className="text-[11px] text-slate-500">
                 This browser has no face-detection API, so faces are not outlined on the feed.
               </p>
@@ -447,48 +574,50 @@ export default function Cctv() {
             </div>
           </div>
 
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">Snapshots</h2>
-              {shots.length > 0 && (
-                <button onClick={() => setShots([])} className="text-xs text-slate-500 hover:text-slate-800">
-                  Clear
-                </button>
-              )}
+          {isSuperAdmin && (
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">Snapshots</h2>
+                {shots.length > 0 && (
+                  <button onClick={() => setShots([])} className="text-xs text-slate-500 hover:text-slate-800">
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="p-3">
+                {shots.length === 0 ? (
+                  <p className="px-2 py-6 text-center text-sm text-slate-500">
+                    Frames saved on sensor events and manual snapshots appear here
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {shots.map((shot) => (
+                      <figure key={shot.id} className="rounded-lg border border-slate-200 overflow-hidden bg-white">
+                        <img
+                          src={shot.image}
+                          alt={`${SOURCE_LABEL[shot.source] || shot.source} snapshot at ${shot.time}`}
+                          className="w-full aspect-video object-cover"
+                        />
+                        <figcaption className="px-2 py-1.5">
+                          <p className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-800">
+                            <span className="truncate">{SOURCE_LABEL[shot.source] || shot.source}</span>
+                            <span className="flex-shrink-0 font-mono tabular-nums text-slate-400">{shot.time}</span>
+                          </p>
+                          <a
+                            href={shot.image}
+                            download={`cctv-${shot.siteId || "site"}-${shot.at.replace(/[:.]/g, "-")}.jpg`}
+                            className="inline-block text-[10px] text-slate-500 underline decoration-slate-300 hover:decoration-slate-500 mt-0.5"
+                          >
+                            Download
+                          </a>
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="p-3">
-              {shots.length === 0 ? (
-                <p className="px-2 py-6 text-center text-sm text-slate-500">
-                  Frames saved on sensor events and manual snapshots appear here
-                </p>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  {shots.map((shot) => (
-                    <figure key={shot.id} className="rounded-lg border border-slate-200 overflow-hidden bg-white">
-                      <img
-                        src={shot.image}
-                        alt={`${SOURCE_LABEL[shot.source] || shot.source} snapshot at ${shot.time}`}
-                        className="w-full aspect-video object-cover"
-                      />
-                      <figcaption className="px-2 py-1.5">
-                        <p className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-800">
-                          <span className="truncate">{SOURCE_LABEL[shot.source] || shot.source}</span>
-                          <span className="flex-shrink-0 font-mono tabular-nums text-slate-400">{shot.time}</span>
-                        </p>
-                        <a
-                          href={shot.image}
-                          download={`cctv-${shot.siteId || "site"}-${shot.at.replace(/[:.]/g, "-")}.jpg`}
-                          className="inline-block text-[10px] text-slate-500 underline decoration-slate-300 hover:decoration-slate-500 mt-0.5"
-                        >
-                          Download
-                        </a>
-                      </figcaption>
-                    </figure>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

@@ -7,7 +7,7 @@ const http = require("http");
 const cors = require("cors");
 const compression = require("compression");
 const { Server } = require("socket.io");
-const { authenticateToken } = require("./auth");
+const { authenticateToken, canAccessSite } = require("./auth");
 const { ALL_SITES_ROOM } = require("./broadcast");
 
 const app = express();
@@ -44,6 +44,34 @@ app.get("/api/health", (req, res) => res.json({ status: "ok", ts: new Date().toI
 // Sockets authenticate with the same access token as HTTP and join one room
 // per tower in their scope. The platform owner (super_admin) joins every tower
 // room; every other role stays inside its organization.
+
+// CCTV is captured on the platform owner's browser only. Frames are relayed
+// to the tower's room (tenants of that tower) and to other platform owners;
+// nothing is stored beyond the newest frame per tower.
+const CCTV_MAX_FRAME_CHARS = 400_000;
+const cctvLastFrame = new Map();
+
+function relayCctvFrame(socket, payload = {}) {
+  const auth = socket.data.auth;
+  const siteId = payload.siteId;
+  if (!auth || !siteId || !canAccessSite(auth, siteId)) return;
+  // Only the platform owner may capture and publish a feed.
+  if (auth.role !== "super_admin") return;
+
+  const frame = { siteId, at: Date.now(), live: payload.live !== false };
+  if (frame.live) {
+    if (typeof payload.image !== "string" || !payload.image.startsWith("data:image/jpeg")) return;
+    if (payload.image.length > CCTV_MAX_FRAME_CHARS) return;
+    frame.image = payload.image;
+    frame.faces = Number.isFinite(payload.faces) ? payload.faces : 0;
+    cctvLastFrame.set(siteId, frame);
+  } else {
+    cctvLastFrame.delete(siteId);
+  }
+
+  socket.to(`site:${siteId}`).to(ALL_SITES_ROOM).emit("cctv:frame", frame);
+}
+
 io.on("connection", async (socket) => {
   console.log(`🔌 Client connected: ${socket.id}`);
 
@@ -52,6 +80,7 @@ io.on("connection", async (socket) => {
     try {
       const auth = await authenticateToken(token);
       if (auth && auth.approvalStatus !== "pending") {
+        socket.data.auth = auth;
         if (auth.siteIds === null) {
           socket.join(ALL_SITES_ROOM);
         } else {
@@ -62,6 +91,16 @@ io.on("connection", async (socket) => {
       console.error("Socket auth error:", err.message);
     }
   }
+
+  // A viewer that joins mid-broadcast gets the current frame immediately.
+  socket.on("cctv:request", ({ siteId } = {}) => {
+    const auth = socket.data.auth;
+    if (!auth || !siteId || !canAccessSite(auth, siteId)) return;
+    const frame = cctvLastFrame.get(siteId);
+    if (frame && Date.now() - frame.at < 10_000) socket.emit("cctv:frame", frame);
+  });
+
+  socket.on("cctv:frame", (payload) => relayCctvFrame(socket, payload));
 
   socket.on("disconnect", () => console.log(`🔌 Client disconnected: ${socket.id}`));
 });

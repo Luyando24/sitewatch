@@ -80,7 +80,7 @@ async function sendAlertEmail(alert, extraRecipients = [], { includeGlobal = tru
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: process.env.ALERT_EMAIL_FROM || DEFAULT_FROM,
+        from: process.env.ALERT_EMAIL_FROM || process.env.RESEND_FROM_ADDRESS || DEFAULT_FROM,
         to,
         subject,
         text,
