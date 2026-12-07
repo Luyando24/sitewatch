@@ -40,12 +40,12 @@ export default function Users() {
   const [orgFilter, setOrgFilter] = useState("");
   const [busyId, setBusyId] = useState(null);
 
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteOrgId, setInviteOrgId] = useState("");
-  const [inviteRole, setInviteRole] = useState("");
-  const [inviting, setInviting] = useState(false);
-  const [inviteResult, setInviteResult] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newOrgId, setNewOrgId] = useState("");
+  const [newRole, setNewRole] = useState("");
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -58,7 +58,7 @@ export default function Users() {
         setUsers(userRows || []);
         setOrgs(orgRows || []);
         if (!isPlatformManager) {
-          setInviteRole(rolesForOrgType(user?.orgType)[0]);
+          setNewRole(rolesForOrgType(user?.orgType)[0]);
         }
       })
       .catch((err) => active && setError(err.message))
@@ -68,14 +68,20 @@ export default function Users() {
     };
   }, [isPlatformManager, user?.orgType]);
 
-  const inviteOrg = isPlatformManager
-    ? orgs.find((o) => o.id === inviteOrgId) || null
+  const newOrg = isPlatformManager
+    ? orgs.find((o) => o.id === newOrgId) || null
     : { id: user?.orgId, name: user?.orgName, type: user?.orgType };
 
-  const inviteRoles = useMemo(
-    () => (inviteOrg ? rolesForOrgType(inviteOrg.type) : []),
-    [inviteOrg?.type]
+  const newRoles = useMemo(
+    () => (newOrg ? rolesForOrgType(newOrg.type) : []),
+    [newOrg?.type]
   );
+
+  // Platform administrators cannot mint other platform administrators; only
+  // the platform owner can.
+  const selectableOrgs = isSuperAdmin
+    ? orgs
+    : orgs.filter((o) => o.type !== "platform");
 
   const visibleUsers = useMemo(() => {
     if (!orgFilter) return users;
@@ -137,36 +143,28 @@ export default function Users() {
     }
   };
 
-  const createInvite = async (e) => {
+  const createAccount = async (e) => {
     e.preventDefault();
     setError("");
     setNotice("");
-    setCopied(false);
-    setInviteResult(null);
-    setInviting(true);
+    setCreating(true);
     try {
-      const result = await api.createInvite({
-        email: inviteEmail,
-        role: inviteRole,
-        ...(isPlatformManager ? { org_id: inviteOrgId } : {}),
+      const created = await api.createUser({
+        name: newName,
+        email: newEmail,
+        password: newPassword,
+        role: newRole,
+        ...(isPlatformManager ? { org_id: newOrgId } : {}),
       });
-      setInviteResult(result);
-      setInviteEmail("");
+      setUsers((prev) => [...prev, created]);
+      setNotice(`Account created for ${created.email}. Share the initial password with them securely.`);
+      setNewName("");
+      setNewEmail("");
+      setNewPassword("");
     } catch (err) {
       setError(err.message);
     } finally {
-      setInviting(false);
-    }
-  };
-
-  const copyInviteLink = async () => {
-    if (!inviteResult) return;
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${inviteResult.signup_path}`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("Could not copy to the clipboard");
+      setCreating(false);
     }
   };
 
@@ -219,7 +217,7 @@ export default function Users() {
 
           {visibleUsers.length === 0 ? (
             <p className="px-5 py-8 text-xs text-slate-500">
-              No accounts to show. Generate an invite to add the first one.
+              No accounts to show. Add the first account on the right.
             </p>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -327,15 +325,15 @@ export default function Users() {
           )}
         </div>
 
-        {/* Invite */}
+        {/* Add account */}
         <div className="card">
           <div className="card-header">
-            <h2 className="card-title">Invite a user</h2>
+            <h2 className="card-title">Add a user</h2>
           </div>
           <div className="card-body space-y-3">
             <p className="text-xs text-slate-500">
-              Invites are tied to one email address and expire after seven days. New accounts stay
-              pending until the platform owner approves them.
+              Set an initial password and share it with them securely. They can change it after
+              signing in.
             </p>
 
             {!isPlatformManager && (
@@ -345,16 +343,31 @@ export default function Users() {
               </div>
             )}
 
-            <form onSubmit={createInvite} className="space-y-3">
+            <form onSubmit={createAccount} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="invite-email">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="new-name">
+                  Full name
+                </label>
+                <input
+                  id="new-name"
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Amara Phiri"
+                  required
+                  className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="new-email">
                   Email address
                 </label>
                 <input
-                  id="invite-email"
+                  id="new-email"
                   type="email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="new.user@company.com"
                   required
                   className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
@@ -363,23 +376,23 @@ export default function Users() {
 
               {isPlatformManager && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="invite-org">
+                  <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="new-org">
                     Organization
                   </label>
                   <select
-                    id="invite-org"
-                    value={inviteOrgId}
+                    id="new-org"
+                    value={newOrgId}
                     onChange={(e) => {
                       const orgId = e.target.value;
-                      setInviteOrgId(orgId);
+                      setNewOrgId(orgId);
                       const org = orgs.find((o) => o.id === orgId);
-                      setInviteRole(org ? rolesForOrgType(org.type)[0] : "");
+                      setNewRole(org ? rolesForOrgType(org.type)[0] : "");
                     }}
                     required
                     className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
                   >
                     <option value="">Select organization</option>
-                    {orgs.map((o) => (
+                    {selectableOrgs.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.name} · {ORG_TYPE_LABELS[o.type] || o.type}
                       </option>
@@ -389,19 +402,19 @@ export default function Users() {
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="invite-role">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="new-role">
                   Role
                 </label>
                 <select
-                  id="invite-role"
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value)}
-                  disabled={!inviteOrg}
+                  id="new-role"
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value)}
+                  disabled={newRoles.length === 0}
                   required
                   className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60"
                 >
-                  {inviteOrg ? (
-                    inviteRoles.map((role) => (
+                  {newRoles.length ? (
+                    newRoles.map((role) => (
                       <option key={role} value={role}>{ROLE_LABELS[role] || role}</option>
                     ))
                   ) : (
@@ -410,35 +423,31 @@ export default function Users() {
                 </select>
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="new-password">
+                  Initial password
+                </label>
+                <input
+                  id="new-password"
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  minLength={8}
+                  autoComplete="new-password"
+                  required
+                  className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                />
+              </div>
+
               <button
                 type="submit"
-                disabled={inviting || !inviteOrg || !inviteRole}
+                disabled={creating || !newRoles.length}
                 className="w-full btn-primary py-2 justify-center text-xs disabled:opacity-50"
               >
-                {inviting ? "Generating..." : "Generate invite"}
+                {creating ? "Creating..." : "Create account"}
               </button>
             </form>
-
-            {inviteResult && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="flex items-center gap-2">
-                  <span className="status-lamp bg-emerald-500" />
-                  <p className="text-xs font-medium text-slate-800">Invite ready for {inviteResult.email}</p>
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Expires {fmtDate(inviteResult.expires_at)} · {inviteResult.org.name}
-                </p>
-                <button
-                  onClick={copyInviteLink}
-                  className="mt-2.5 w-full btn-secondary py-1.5 justify-center text-xs"
-                >
-                  {copied ? "Link copied" : "Copy sign-up link"}
-                </button>
-                <p className="mt-2 text-[10px] font-mono text-slate-400 break-all" title="Invite code">
-                  {inviteResult.code}
-                </p>
-              </div>
-            )}
           </div>
         </div>
       </div>

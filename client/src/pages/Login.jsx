@@ -109,7 +109,7 @@ export default function Login() {
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-4">
-          <Link to="/signup" className="text-yellow-600 hover:underline">Create an account</Link>
+          <span>Accounts are created by your organization administrator</span>
           <span className="mx-1.5">·</span>
           <Link to="/" className="text-yellow-600 hover:underline">← Back to home</Link>
         </p>

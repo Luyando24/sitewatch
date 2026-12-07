@@ -1,13 +1,13 @@
 const express = require("express");
 const db = require("../db");
-const { requireAuth, canAccessSite, hidesVendorRevenue, vendorOwnedSiteIds } = require("../auth");
+const { requireAuth, canAccessSite } = require("../auth");
 const router = express.Router();
 
 // Apply role-based tenancy scope.
-//   isp               → only rows this ISP rents (tenant_org_id)
-//   vendor / admin    → all rows at sites they own / all sites
+//   ISP organizations (including admins attached to one) → only rows they rent
+//   vendor / platform organizations                  → all rows at their sites
 function scopeTenantQuery(query, auth) {
-  if (auth.role === "isp") {
+  if (auth.orgType === "isp") {
     if (!auth.orgId) return null;
     return query.eq("tenant_org_id", auth.orgId);
   }
@@ -34,12 +34,7 @@ router.get("/", requireAuth, async (req, res) => {
     const { data, error } = await query.order("site_id");
     if (error) return res.status(500).json({ error: error.message });
 
-    let rows = data || [];
-    if (hidesVendorRevenue(req.auth)) {
-      const hiddenSites = new Set(await vendorOwnedSiteIds());
-      rows = rows.map((t) => (hiddenSites.has(t.site_id) ? { ...t, monthly_revenue: null } : t));
-    }
-    res.json(rows);
+    res.json(data || []);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -101,14 +96,8 @@ router.get("/revenue", requireAuth, async (req, res) => {
     const { data, error } = await query;
     if (error) return res.status(500).json({ error: error.message });
 
-    let revenueRows = data || [];
-    if (hidesVendorRevenue(req.auth)) {
-      const hiddenSites = new Set(await vendorOwnedSiteIds());
-      revenueRows = revenueRows.filter((t) => !hiddenSites.has(t.site_id));
-    }
-
     const bySite = {};
-    revenueRows.forEach((t) => {
+    (data || []).forEach((t) => {
       if (!bySite[t.site_id]) {
         bySite[t.site_id] = { site_id: t.site_id, site_name: t.sites?.name, monthly_revenue: 0 };
       }

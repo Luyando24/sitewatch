@@ -5,6 +5,7 @@
 const db = require("./db");
 const { emitToSite } = require("./broadcast");
 const { sendAlertEmail } = require("./notifications");
+const { alertGroup } = require("./lib/alert-groups");
 
 const round1 = (v) => Math.round(Number(v) * 10) / 10;
 
@@ -136,8 +137,38 @@ async function checkThresholds(io, siteId, category, metric, value) {
   await raiseAlert(io, alert);
 }
 
-// Persist, broadcast and email an alert. Shared by threshold checks and the
-// weather monitor so both paths behave identically.
+// Email routing is per organization: the tower owner receives the groups it
+// subscribes to, and so does every ISP with an active tenancy at the site.
+async function orgAlertRecipients(siteId, type) {
+  const group = alertGroup(type);
+  if (!group) return [];
+
+  const [{ data: site }, { data: tenancies }] = await Promise.all([
+    db.from("sites").select("owner_org_id").eq("id", siteId).maybeSingle(),
+    db.from("tenants").select("tenant_org_id").eq("site_id", siteId).eq("active", true),
+  ]);
+
+  const orgIds = [...new Set([
+    site?.owner_org_id,
+    ...(tenancies || []).map((t) => t.tenant_org_id),
+  ].filter(Boolean))];
+  if (!orgIds.length) return [];
+
+  const { data: orgs, error } = await db
+    .from("organizations")
+    .select("id, alert_emails")
+    .in("id", orgIds);
+  if (error) return []; // alert_emails column not provisioned yet
+
+  const emails = [];
+  (orgs || []).forEach((org) => {
+    const list = org.alert_emails?.[group];
+    if (Array.isArray(list)) emails.push(...list);
+  });
+  return emails;
+}
+
+// Persist, broadcast and email an alert raised by a threshold check.
 async function raiseAlert(io, alert) {
   try {
     const { data, error } = await db
@@ -155,7 +186,9 @@ async function raiseAlert(io, alert) {
     if (io) {
       emitToSite(io, alert.site_id, "alert", data);
     }
-    sendAlertEmail(data);
+    orgAlertRecipients(alert.site_id, alert.type)
+      .then((emails) => sendAlertEmail(data, emails))
+      .catch((err) => console.error("Alert recipients error:", err.message));
     return data;
   } catch (err) {
     console.error("Alert error:", err.message);

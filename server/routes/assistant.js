@@ -13,6 +13,7 @@ const exa = require("../assistant/exa");
 const llm = require("../assistant/llm");
 const context = require("../assistant/context");
 const weather = require("../lib/weather");
+const settings = require("../lib/settings");
 
 const router = express.Router();
 
@@ -92,7 +93,7 @@ function validateChatBody(body) {
   return { message, history };
 }
 
-router.get("/status", (req, res) => {
+router.get("/status", async (req, res) => {
   res.json({
     role: req.auth.role,
     scope: {
@@ -101,7 +102,7 @@ router.get("/status", (req, res) => {
     },
     ai_configured: llm.isConfigured(),
     references_configured: exa.isConfigured(),
-    weather_configured: weather.isConfigured(),
+    weather_configured: weather.isConfigured() && (await settings.weatherEnabled()),
     read_only: true,
   });
 });

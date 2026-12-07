@@ -4,7 +4,6 @@ import Layout from "./components/Layout";
 import OfflineBanner from "./components/OfflineBanner";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
-import Signup from "./pages/Signup";
 import Dashboard from "./pages/Dashboard";
 import Sites from "./pages/Sites";
 import SiteDetail from "./pages/SiteDetail";
@@ -19,6 +18,8 @@ import AdminDemo from "./pages/AdminDemo";
 import ControlCenter from "./pages/ControlCenter";
 import Organizations from "./pages/Organizations";
 import Users from "./pages/Users";
+import AlertRouting from "./pages/AlertRouting";
+import SystemSettings from "./pages/SystemSettings";
 
 function PendingApproval() {
   const { user, logout } = useAuth();
@@ -91,7 +92,6 @@ export default function App() {
           {/* Public */}
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
 
           {/* Standalone app window (opens in its own tab) */}
           <Route
@@ -111,7 +111,9 @@ export default function App() {
             <Route path="commercial" element={<Commercial />} />
             <Route path="reports" element={<Reports />} />
             <Route path="users" element={<UserManagerRoute><Users /></UserManagerRoute>} />
+            <Route path="alert-routing" element={<UserManagerRoute><AlertRouting /></UserManagerRoute>} />
             <Route path="orgs" element={<AdminRoute><Organizations /></AdminRoute>} />
+            <Route path="system" element={<AdminRoute><SystemSettings /></AdminRoute>} />
             <Route path="control-center" element={<AdminRoute><ControlCenter /></AdminRoute>} />
             <Route path="admin" element={<AdminRoute><AdminDemo /></AdminRoute>} />
           </Route>

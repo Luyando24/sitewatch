@@ -1,4 +1,4 @@
-# Fly.io config for SiteWatch 360 (API + simulator).
+# Fly.io config for SiteWatch 360 (API only — the device simulator never runs here).
 # `app` must be globally unique — change it to the name you chose.
 app = "sitewatch360-api"
 primary_region = "jnb" # Johannesburg, closest to Zambia
@@ -8,7 +8,6 @@ primary_region = "jnb" # Johannesburg, closest to Zambia
 [env]
   NODE_ENV = "production"
   PORT = "8080"
-  PUBLISH_INTERVAL_MS = "8000"
 
 [http_service]
   internal_port = 8080

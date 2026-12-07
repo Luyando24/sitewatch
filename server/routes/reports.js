@@ -1,6 +1,6 @@
 const express = require("express");
 const db = require("../db");
-const { requireAuth, hidesVendorRevenue, vendorOwnedSiteIds } = require("../auth");
+const { requireAuth } = require("../auth");
 const router = express.Router();
 
 // Sites the caller may see (null siteIds = all). Returns rows for `cols`.
@@ -122,7 +122,7 @@ router.get("/executive", requireAuth, async (req, res) => {
     }
 
     let tenantsQuery = db.from("tenants").select("site_id, monthly_revenue").eq("active", true);
-    if (auth.role === "isp") {
+    if (auth.orgType === "isp") {
       tenantsQuery = auth.orgId ? tenantsQuery.eq("tenant_org_id", auth.orgId) : tenantsQuery.eq("tenant_org_id", "__none__");
     } else if (auth.siteIds !== null) {
       tenantsQuery = tenantsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
@@ -132,13 +132,6 @@ router.get("/executive", requireAuth, async (req, res) => {
     const { data: alerts } = await alertsQuery;
     const { data: tenants } = await tenantsQuery;
 
-    // Vendor-owned tower revenue is excluded for the platform administrator.
-    let revenueTenants = tenants || [];
-    if (hidesVendorRevenue(auth)) {
-      const hiddenSites = new Set(await vendorOwnedSiteIds());
-      revenueTenants = revenueTenants.filter((t) => !hiddenSites.has(t.site_id));
-    }
-
     const targetMap = {};
     (targets || []).forEach((t) => (targetMap[t.site_id] = t.target_uptime_pct));
 
@@ -146,7 +139,7 @@ router.get("/executive", requireAuth, async (req, res) => {
     const downCount = (sites || []).filter((s) => s.status === "down").length;
     const degradedCount = (sites || []).filter((s) => s.status === "degraded").length;
 
-    const totalRevenue = revenueTenants.reduce((sum, t) => sum + (t.monthly_revenue || 0), 0);
+    const totalRevenue = (tenants || []).reduce((sum, t) => sum + (t.monthly_revenue || 0), 0);
     const criticalAlerts = (alerts || []).filter((a) => a.severity === "critical").length;
 
     res.json({

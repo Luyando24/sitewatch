@@ -5,11 +5,31 @@ const { requireAuth, canAccessSite } = require("../auth");
 const { emitToSite } = require("../broadcast");
 const { assessFlood, trendFrom } = require("../lib/flood");
 const { forecastsForSites } = require("../lib/weather");
+const settings = require("../lib/settings");
+const { authenticateDevice, touchDevice } = require("../lib/devices");
+const { parsePayload } = require("../lib/ingest");
 const router = express.Router();
 
 // Memory store for previous diesel levels to detect theft anomalies
 const prevDiesel = {};
 const THEFT_DROP_THRESHOLD = 25;
+
+// Per-device rate limit — one Arduino batching every 30s stays far below this.
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT = 120;
+const deviceHits = new Map();
+
+function allowDevice(deviceId) {
+  const now = Date.now();
+  const hits = (deviceHits.get(deviceId) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (hits.length >= RATE_LIMIT) {
+    deviceHits.set(deviceId, hits);
+    return false;
+  }
+  hits.push(now);
+  deviceHits.set(deviceId, hits);
+  return true;
+}
 
 // GET /api/readings — historical readings with filters
 router.get("/", requireAuth, async (req, res) => {
@@ -229,70 +249,85 @@ router.get("/power-utilization", requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/readings/submit — Submit simulated sensor readings
+// POST /api/readings/submit — hardware ingest.
+// Only active when the data source is "hardware", and only with a valid device
+// key (x-device-key). The device decides the tower; a payload site id must agree.
+// Accepts one reading or { readings: [...] } (max 50).
 router.post("/submit", async (req, res) => {
   try {
-    const { siteId, category, metric, value, unit, timestamp } = req.body;
-    if (!siteId || !category || !metric || value === undefined) {
-      return res.status(400).json({ error: "Missing required fields" });
+    const source = await settings.dataSource();
+    if (source !== "hardware") {
+      return res.status(409).json({
+        code: "source_locked",
+        error:
+          "Data source is set to Control Center — switch to Hardware in System settings " +
+          "to accept device readings",
+      });
     }
 
-    const io = req.app.get("io");
+    const auth = await authenticateDevice(req.get("x-device-key"));
+    if (auth.error) return res.status(auth.status).json({ error: auth.error });
+    const device = auth.device;
 
-    // ── Fuel theft detection ──────────────────────────────────────────────────
-    if (category === "fuel" && metric === "diesel_level") {
-      const prev = prevDiesel[siteId];
-      if (prev !== undefined) {
-        const drop = prev - value;
-        if (drop > THEFT_DROP_THRESHOLD) {
-          // Persist a theft anomaly flag reading
+    if (!allowDevice(device.id)) {
+      return res.status(429).json({ error: "Too many readings from this device — limit is 120 per minute" });
+    }
+
+    const parsed = parsePayload(req.body);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    if (parsed.siteId && parsed.siteId !== device.site_id) {
+      return res.status(400).json({ error: `This device is registered to ${device.site_id}` });
+    }
+
+    const siteId = device.site_id;
+    const io = req.app.get("io");
+    let accepted = 0;
+
+    for (const reading of parsed.readings) {
+      // ── Fuel theft detection ──────────────────────────────────────────────
+      if (reading.category === "fuel" && reading.metric === "diesel_level") {
+        const prev = prevDiesel[siteId];
+        if (prev !== undefined && prev - reading.value > THEFT_DROP_THRESHOLD) {
           await db.from("readings").insert([{
             site_id: siteId,
             category: "fuel",
             metric: "theft_anomaly",
             value: 1,
             unit: "bool",
-            timestamp: timestamp || new Date().toISOString(),
+            timestamp: reading.timestamp,
           }]);
           await checkThresholds(io, siteId, "fuel", "theft_anomaly", 1);
         }
+        prevDiesel[siteId] = reading.value;
       }
-      prevDiesel[siteId] = value;
-    }
 
-    // ── Persist reading ───────────────────────────────────────────────────────
-    const { error } = await db.from("readings").insert([{
-      site_id: siteId,
-      category,
-      metric,
-      value: typeof value === "number" ? value : 0,
-      unit: unit || null,
-      timestamp: timestamp || new Date().toISOString(),
-    }]);
+      const { error } = await db.from("readings").insert([{
+        site_id: siteId,
+        category: reading.category,
+        metric: reading.metric,
+        value: reading.value,
+        unit: reading.unit,
+        timestamp: reading.timestamp,
+      }]);
+      if (error) return res.status(500).json({ error: error.message });
 
-    if (error) {
-      // Return 200/ignore if site references don't exist yet (prevents simulator crash during seed delay)
-      return res.status(200).json({ success: false, info: "DB insert skipped", message: error.message });
-    }
+      // ── Alert logic ───────────────────────────────────────────────────────
+      await checkThresholds(io, siteId, reading.category, reading.metric, reading.value);
 
-    // ── Run alert logic ───────────────────────────────────────────────────────
-    await checkThresholds(io, siteId, category, metric, value);
+      // ── Push live reading to scoped WebSocket clients ────────────────────
+      if (io) emitToSite(io, siteId, "reading", { siteId, ...reading });
 
-    // ── Push live reading to scoped WebSocket clients ────────────────────────
-    if (io) {
-      emitToSite(io, siteId, "reading", { siteId, category, metric, value, unit, timestamp });
-    }
-
-    // ── Update site status ────────────────────────────────────────────────────
-    if (category === "power" && metric === "power_source") {
-      const status = value === 1 ? "up" : value === 2 ? "up" : "degraded";
-      await db.from("sites").update({ status }).eq("id", siteId);
-      if (io) {
-        emitToSite(io, siteId, "site_status", { siteId, status });
+      // ── Update site status ────────────────────────────────────────────────
+      if (reading.category === "power" && reading.metric === "power_source") {
+        const status = reading.value === 1 || reading.value === 2 ? "up" : "degraded";
+        await db.from("sites").update({ status }).eq("id", siteId);
+        if (io) emitToSite(io, siteId, "site_status", { siteId, status });
       }
+      accepted += 1;
     }
 
-    res.json({ success: true });
+    await touchDevice(device);
+    res.json({ success: true, site_id: siteId, accepted });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

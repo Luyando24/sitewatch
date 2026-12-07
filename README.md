@@ -59,9 +59,9 @@ Flood risk combines on-site water level and rainfall with an OpenWeather forecas
 OPENWEATHER_API_KEY=...
 ```
 
-The server polls every 15 minutes and caches results for 10 minutes. Forecast rain extends the flood-risk window on the Dashboard and Environment pages, raises `weather_alert` warnings when heavy rain or thunderstorms are due, and feeds the assistant's risk factors. Without the key, flood scoring stays telemetry-only and the app runs unchanged.
+Forecasts are fetched on demand and cached for 10 minutes. Forecast rain extends the flood-risk window on the Dashboard and Environment pages and feeds the assistant's risk factors. Weather alerts are not raised in the background — alerts come only from readings submitted through the Control Center and Demo controls. Without the key, flood scoring stays telemetry-only and the app runs unchanged.
 
-Access is role-based. `super_admin` and `admin` see every tower; `vendor` sees towers their organisation owns; `isp` sees towers where they have active tenancy and is guided to escalate physical fixes to the tower operator. The legacy `operator` role, which is not part of the multi-tenant model, has no access to the assistant: the API returns `403` and the nav entry is hidden. All requests are scoped to the caller's towers.
+Access is role-based and organization-scoped. Every account — including `super_admin` and `admin` — only sees the towers of one organization: administrators use their own organization (the platform organization when none is attached), `vendor` sees towers their organisation owns, and `isp` sees towers where they have active tenancy and is guided to escalate physical fixes to the tower operator. The legacy `operator` role is scoped like the platform owner and has no access to the assistant: the API returns `403` and the nav entry is hidden. HTTP responses and realtime socket events are both filtered to the caller's towers.
 
 ### 2. Configure the database
 
@@ -138,7 +138,7 @@ Login is handled by **Supabase Auth**. Authorization roles live in `app_metadata
 
 | Role          | Access                                                        |
 |---------------|---------------------------------------------------------------|
-| `super_admin` / `admin` | Full dashboard + Admin Demo Panel + `/api/admin` endpoints |
+| `super_admin` / `admin` | Organization-scoped dashboard + Admin Demo Panel + `/api/admin` endpoints |
 | anything else (`operator`) | Dashboard only                                          |
 
 Create or reset the super admin at any time:
@@ -165,17 +165,35 @@ rejects non-admin roles with `403`.
 
 ---
 
+## Hardware devices
+
+Towers can report real telemetry from an Arduino / ESP32 node instead of the built-in
+control center:
+
+1. In **System settings → Data source**, choose **Hardware**. Manual injections in the
+   Control center and Demo controls are disabled while this is active.
+2. On the tower page, add a device under **Hardware devices** and copy its key once.
+3. The node posts JSON to `POST /api/readings/submit` with an `x-device-key` header.
+   The key identifies the tower; keys are hashed at rest and can be rotated or disabled.
+
+See [`hardware/README.md`](hardware/README.md) for the payload schema, metric ranges,
+status codes and a ready-to-flash ESP32 sketch.
+
+---
+
 ## Architecture
 
 ```
-[Simulator] ── HTTP POST ──> [Backend (Express + Socket.IO)] ── WebSocket ──> [Frontend (React)]
-                                        ↕
-                                   [Supabase]
+[Control center / Demo] ──┐
+                          ├─ HTTP POST ──> [Backend (Express + Socket.IO)] ── WebSocket ──> [Frontend (React)]
+[Arduino / ESP32 node] ───┘                        ↕
+                                              [Supabase]
 ```
 
-- **`/simulator`** — Sends realistic time-series readings to the backend via HTTP POST requests
+- **`/simulator`** — local development tool that posts realistic time-series readings over HTTP. It is **not** deployed: the Fly image runs the API only, and production telemetry comes from manual Control Center / Demo injections or registered hardware devices
 - **`/server`** — Receives readings, persists to Supabase, runs alert logic, and pushes live updates to the frontend via Socket.IO
 - **`/client`** — React (Vite + Tailwind) dashboard with 8 pages
+- **`/hardware`** — ESP32 sample sketch and device integration guide
 
 ---
 

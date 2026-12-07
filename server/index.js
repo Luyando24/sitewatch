@@ -28,7 +28,7 @@ app.use("/api/alerts", require("./routes/alerts"));
 app.use("/api/tenants", require("./routes/tenants"));
 app.use("/api/orgs", require("./routes/orgs"));
 app.use("/api/users", require("./routes/users"));
-app.use("/api/signup", require("./routes/signup"));
+app.use("/api/devices", require("./routes/devices"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/assistant", require("./routes/assistant"));
 app.use("/api/admin", require("./routes/admin"));
@@ -37,9 +37,9 @@ app.use("/api/admin", require("./routes/admin"));
 app.get("/api/health", (req, res) => res.json({ status: "ok", ts: new Date().toISOString() }));
 
 // ─── Socket.IO ────────────────────────────────────────────────────────────────
-// Sockets authenticate with the same access token as HTTP and join scoped rooms:
-//   scope:all      → admins / full-access roles
-//   site:<id>      → vendor-owned or ISP-tenanted towers
+// Sockets authenticate with the same access token as HTTP and join one room
+// per tower in their organization's scope. There is no all-sites room: even
+// platform administrators only receive events for their own towers.
 io.on("connection", async (socket) => {
   console.log(`🔌 Client connected: ${socket.id}`);
 
@@ -48,8 +48,7 @@ io.on("connection", async (socket) => {
     try {
       const auth = await authenticateToken(token);
       if (auth && auth.approvalStatus !== "pending") {
-        if (auth.siteIds === null) socket.join("scope:all");
-        else auth.siteIds.forEach((id) => socket.join(`site:${id}`));
+        (auth.siteIds || []).forEach((id) => socket.join(`site:${id}`));
       }
     } catch (err) {
       console.error("Socket auth error:", err.message);
@@ -62,6 +61,7 @@ io.on("connection", async (socket) => {
 // ─── Start server ─────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
+  // No background data loops here: readings — and therefore alerts — only come
+  // from manual injections in the Control Center and Demo controls.
   console.log(`🚀 SiteWatch 360 server running on http://localhost:${PORT}`);
-  require("./weather-monitor").startWeatherMonitor(io);
 });

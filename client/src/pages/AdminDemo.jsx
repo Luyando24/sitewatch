@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-
-const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
+import useScopedSites from "../hooks/useScopedSites";
 
 const SCENARIOS = [
   {
@@ -104,12 +104,25 @@ const METRICS = [
 
 export default function AdminDemo() {
   const { user } = useAuth();
-  const [selectedSite, setSelectedSite] = useState("LSK-001");
+  const [selectedSite, setSelectedSite] = useState("");
   const [selectedMetric, setSelectedMetric] = useState(METRICS[0]);
   const [value, setValue] = useState("");
   const [log, setLog] = useState([]);
   const [injectLoading, setInjectLoading] = useState(false);
   const [scenarioLoading, setScenarioLoading] = useState(null);
+  const [hardwareMode, setHardwareMode] = useState(false);
+  const { siteIds } = useScopedSites();
+  const siteIdsKey = siteIds.join(",");
+
+  useEffect(() => {
+    api.getAdminSettings()
+      .then((s) => setHardwareMode(s?.data_source === "hardware"))
+      .catch(() => setHardwareMode(false));
+  }, []);
+
+  useEffect(() => {
+    if (siteIds.length && !siteIds.includes(selectedSite)) setSelectedSite(siteIds[0]);
+  }, [siteIdsKey]);
 
   const addLog = (msg, type = "success") => {
     const entry = { msg, type, time: new Date().toLocaleTimeString() };
@@ -118,7 +131,7 @@ export default function AdminDemo() {
 
   const handleInject = async (e) => {
     e.preventDefault();
-    if (!value) return;
+    if (!value || !selectedSite) return;
     setInjectLoading(true);
     try {
       const metric = METRICS.find((m) => m.metric === selectedMetric.metric);
@@ -167,14 +180,31 @@ export default function AdminDemo() {
       </div>
 
       {/* Warning */}
-      <div className="card p-4 flex gap-3">
-        <svg className="w-5 h-5 text-amber-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-        </svg>
-        <p className="text-xs text-slate-600">
-          This panel submits readings directly to the API. Injected readings flow through the normal pipeline — they are persisted, trigger alerts and appear on every dashboard.
-        </p>
-      </div>
+      {hardwareMode ? (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex gap-3">
+          <span className="status-lamp mt-1 bg-amber-500 flex-shrink-0" />
+          <div>
+            <p className="text-xs font-medium text-slate-800">Data source is set to Hardware</p>
+            <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              Sensors are writing from physical devices, so scenarios and injections are disabled.
+              Switch to Control center in{" "}
+              <Link to="/dashboard/system" className="text-slate-800 underline decoration-slate-300 hover:decoration-slate-500">
+                System settings
+              </Link>{" "}
+              to run demos.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="card p-4 flex gap-3">
+          <svg className="w-5 h-5 text-amber-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+          <p className="text-xs text-slate-600">
+            This panel submits readings directly to the API. Injected readings flow through the normal pipeline — they are persisted, trigger alerts and appear on every dashboard.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Scenarios + Inject */}
@@ -183,7 +213,9 @@ export default function AdminDemo() {
           <div className="card p-4">
             <label className="text-xs font-medium text-slate-600 block mb-2">Target site</label>
             <div className="flex flex-wrap gap-2">
-              {SITES.map((s) => (
+              {siteIds.length === 0 ? (
+                <p className="text-xs text-slate-500">No towers in your organization yet.</p>
+              ) : siteIds.map((s) => (
                 <button
                   key={s}
                   onClick={() => setSelectedSite(s)}
@@ -213,7 +245,7 @@ export default function AdminDemo() {
                   </div>
                   <button
                     onClick={() => handleScenario(s)}
-                    disabled={scenarioLoading === s.key}
+                    disabled={scenarioLoading === s.key || !selectedSite || hardwareMode}
                     className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium flex-shrink-0 ml-3 disabled:opacity-50"
                   >
                     {scenarioLoading === s.key ? "..." : "Trigger"}
@@ -235,6 +267,7 @@ export default function AdminDemo() {
                   <select
                     value={selectedMetric.metric}
                     onChange={(e) => setSelectedMetric(METRICS.find((m) => m.metric === e.target.value))}
+                    disabled={hardwareMode}
                     className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-yellow-500"
                   >
                     {METRICS.map((m) => <option key={m.metric} value={m.metric}>{m.label}</option>)}
@@ -247,12 +280,13 @@ export default function AdminDemo() {
                     step="0.1"
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
+                    disabled={hardwareMode}
                     placeholder="Enter value"
                     className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-500"
                     required
                   />
                 </div>
-                <button type="submit" disabled={injectLoading} className="btn-primary w-full justify-center text-xs">
+                <button type="submit" disabled={injectLoading || !selectedSite || hardwareMode} className="btn-primary w-full justify-center text-xs">
                   {injectLoading ? "Injecting..." : "Inject reading"}
                 </button>
               </form>

@@ -5,6 +5,8 @@
  * When OPENWEATHER_API_KEY is unset or the API fails, every method returns
  * null/empty data so flood scoring falls back to on-site telemetry.
  */
+const settings = require("./settings");
+
 const ENDPOINT = "https://api.openweathermap.org/data/2.5/forecast";
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const ERROR_TTL_MS = 5 * 60 * 1000;
@@ -115,6 +117,7 @@ async function getSiteForecast(site) {
     }
     return null;
   }
+  if (!(await settings.weatherEnabled())) return null;
   return loadForecast(site);
 }
 
@@ -123,6 +126,7 @@ async function getSiteForecast(site) {
  */
 async function forecastsForSites(sites) {
   if (!isConfigured() || !Array.isArray(sites) || sites.length === 0) return {};
+  if (!(await settings.weatherEnabled())) return {};
   const entries = await Promise.all(
     sites.map(async (site) => [site.id, await loadForecast(site)])
   );

@@ -42,5 +42,8 @@ out/
 *.p12
 *.pfx
 
+# Device firmware secrets (WiFi credentials, device keys)
+hardware/**/secrets.h
+
 # Vite cache
 .vite/

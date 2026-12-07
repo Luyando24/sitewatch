@@ -1,15 +1,21 @@
 /**
  * Auth + tenant scoping.
- * Roles live in Supabase app_metadata (server-controlled):
- *   super_admin / admin : platform owner — sees every tower
- *   vendor              : tower owner — sees towers where sites.owner_org_id = org
- *   isp                 : operator — sees towers where they rent capacity (tenants.tenant_org_id)
- *   org_admin           : manages users for one organization; sees that org's towers
- *   operator            : legacy full access (kept for backward compatibility)
+ * Roles live in Supabase app_metadata (server-controlled). Every caller —
+ * including the platform owner — only sees the towers of one organization:
+ *   super_admin / admin : their own organization's towers; the platform
+ *                         organization when no org is attached
+ *   vendor              : towers the organization owns (sites.owner_org_id)
+ *   isp                 : towers where the organization holds active tenancy
+ *   org_admin           : scoped the same way as the organization type it manages
+ *   operator            : legacy role, scoped like the platform owner
  */
 const db = require("./db");
 
 const ADMIN_ROLES = ["admin", "super_admin"];
+const PLATFORM_SCOPED_ROLES = ["admin", "super_admin", "operator"];
+
+const PLATFORM_ORG_TTL_MS = 60 * 1000;
+let platformOrgCache = { id: null, at: 0 };
 
 function roleFromUser(user) {
   const meta = user?.app_metadata || {};
@@ -26,44 +32,72 @@ function orgTypeFromUser(user) {
   return meta.org_type || meta.orgType || null;
 }
 
-// null = unrestricted (all sites); otherwise an array of allowed site ids.
-// org_admin manages users for one organization and views towers the same way
-// the organization itself is scoped (owned sites for vendors, tenancies for ISPs).
-async function allowedSiteIds(role, orgId, orgType) {
-  if (ADMIN_ROLES.includes(role) || role === "operator") return null;
+// Falls back to the platform organization for administrators provisioned
+// without an explicit org_id (see create-admin.js).
+async function platformOrgId() {
+  if (platformOrgCache.at && Date.now() - platformOrgCache.at < PLATFORM_ORG_TTL_MS) {
+    return platformOrgCache.id;
+  }
+  const { data } = await db
+    .from("organizations")
+    .select("id")
+    .eq("type", "platform")
+    .limit(1)
+    .maybeSingle();
+  platformOrgCache = { id: data?.id || null, at: Date.now() };
+  return platformOrgCache.id;
+}
+
+async function orgTypeById(orgId) {
+  const { data } = await db
+    .from("organizations")
+    .select("type")
+    .eq("id", orgId)
+    .maybeSingle();
+  return data?.type || null;
+}
+
+async function ownedSiteIds(orgId) {
+  const { data } = await db.from("sites").select("id").eq("owner_org_id", orgId);
+  return (data || []).map((s) => s.id);
+}
+
+async function tenancySiteIds(orgId) {
+  const { data } = await db
+    .from("tenants")
+    .select("site_id")
+    .eq("tenant_org_id", orgId)
+    .eq("active", true);
+  return [...new Set((data || []).map((t) => t.site_id))];
+}
+
+// ISP organizations see the towers they rent; every other organization sees
+// the towers it owns. The type is read from the database when the token does
+// not carry it, so provisioned admins stay correctly scoped.
+async function scopedSiteIds(orgId, orgType) {
   if (!orgId) return [];
+  const type = orgType || (await orgTypeById(orgId));
+  return type === "isp" ? tenancySiteIds(orgId) : ownedSiteIds(orgId);
+}
 
-  if (role === "vendor" || (role === "org_admin" && orgType === "vendor")) {
-    const { data } = await db.from("sites").select("id").eq("owner_org_id", orgId);
-    return (data || []).map((s) => s.id);
+// Always returns an array of site ids. There is no "unrestricted" result:
+// even platform administrators are limited to their own organization.
+async function allowedSiteIds(role, orgId, orgType) {
+  if (PLATFORM_SCOPED_ROLES.includes(role)) {
+    if (orgId) return scopedSiteIds(orgId, orgType);
+    const platformId = await platformOrgId();
+    return platformId ? ownedSiteIds(platformId) : [];
   }
 
-  if (role === "isp" || (role === "org_admin" && orgType === "isp")) {
-    const { data } = await db
-      .from("tenants")
-      .select("site_id")
-      .eq("tenant_org_id", orgId)
-      .eq("active", true);
-    return [...new Set((data || []).map((t) => t.site_id))];
-  }
+  if (role === "vendor") return scopedSiteIds(orgId, "vendor");
+  if (role === "isp") return scopedSiteIds(orgId, "isp");
+  if (role === "org_admin") return scopedSiteIds(orgId, orgType);
 
   return [];
 }
 
-// Revenue earned by vendor-owned towers is commercially sensitive: the
-// platform administrator keeps operational visibility but not that revenue.
-// The platform owner (super_admin), vendors, ISPs and org admins are unchanged.
-function hidesVendorRevenue(auth) {
-  return auth?.role === "admin";
-}
-
-async function vendorOwnedSiteIds() {
-  const { data: vendorOrgs } = await db.from("organizations").select("id").eq("type", "vendor");
-  const orgIds = (vendorOrgs || []).map((org) => org.id);
-  if (!orgIds.length) return [];
-  const { data } = await db.from("sites").select("id").in("owner_org_id", orgIds);
-  return (data || []).map((site) => site.id);
-}
+// Revenue masking by role is gone with cross-org visibility: an administrator
+// only ever reads tenancy rows for towers in its own organization's scope.
 
 function tokenFromReq(req) {
   const header = req.headers.authorization || "";
@@ -72,10 +106,14 @@ function tokenFromReq(req) {
 
 async function authenticateToken(token) {
   const { data, error } = await db.auth.getUser(token);
-  if (error || !data?.user) return null;
+  if (error) {
+    console.warn("Auth token rejected:", error.message);
+    return null;
+  }
+  if (!data?.user) return null;
   const role = roleFromUser(data.user);
   const orgId = orgFromUser(data.user);
-  const orgType = orgTypeFromUser(data.user);
+  const orgType = orgTypeFromUser(data.user) || (orgId ? await orgTypeById(orgId) : null);
   const approvalStatus = data.user.app_metadata?.approval_status || "approved";
   const siteIds = await allowedSiteIds(role, orgId, orgType);
   return {
@@ -129,8 +167,7 @@ module.exports = {
   orgFromUser,
   orgTypeFromUser,
   allowedSiteIds,
-  hidesVendorRevenue,
-  vendorOwnedSiteIds,
+  platformOrgId,
   authenticateToken,
   requireAuth,
   requireRole,

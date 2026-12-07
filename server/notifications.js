@@ -10,15 +10,20 @@ const SEVERITY_LABELS = { critical: "Critical", high: "High", medium: "Medium", 
 
 let disabledNoticeShown = false;
 
-function recipients() {
-  return (process.env.ALERT_EMAIL_TO || "")
+function parseList(value) {
+  return String(value || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 }
 
+function collectRecipients(extra = []) {
+  const all = [...parseList(process.env.ALERT_EMAIL_TO), ...extra.map((s) => String(s || "").trim().toLowerCase())];
+  return [...new Set(all.filter(Boolean))];
+}
+
 function isEnabled() {
-  return Boolean(process.env.RESEND_API_KEY && recipients().length);
+  return Boolean(process.env.RESEND_API_KEY);
 }
 
 function buildBody(alert, when) {
@@ -51,10 +56,11 @@ function escapeHtml(value) {
   })[c]);
 }
 
-async function sendAlertEmail(alert) {
-  if (!isEnabled()) {
+async function sendAlertEmail(alert, extraRecipients = []) {
+  const to = collectRecipients(extraRecipients);
+  if (!isEnabled() || !to.length) {
     if (!disabledNoticeShown) {
-      console.log("Email alerts disabled — set RESEND_API_KEY and ALERT_EMAIL_TO to enable");
+      console.log("Email alerts disabled — set RESEND_API_KEY and ALERT_EMAIL_TO or organization alert routing to enable");
       disabledNoticeShown = true;
     }
     return { sent: false, reason: "not-configured" };
@@ -72,7 +78,7 @@ async function sendAlertEmail(alert) {
       },
       body: JSON.stringify({
         from: process.env.ALERT_EMAIL_FROM || DEFAULT_FROM,
-        to: recipients(),
+        to,
         subject,
         text,
         html,

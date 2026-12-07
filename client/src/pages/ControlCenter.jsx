@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import { alertLabel, tidyMessage } from "../lib/labels";
@@ -85,8 +86,10 @@ export default function ControlCenter() {
   const [scenarioBusy, setScenarioBusy] = useState(null);
   const [feed, setFeed] = useState([]);
   const [loadingSite, setLoadingSite] = useState(false);
+  const [settings, setSettings] = useState(null);
 
   const site = sites.find((s) => s.id === siteId) || null;
+  const hardwareMode = settings?.data_source === "hardware";
 
   const addFeed = (kind, text) => {
     setFeed((prev) => [
@@ -102,6 +105,9 @@ export default function ControlCenter() {
         if (data?.length) setSiteId((cur) => cur || data[0].id);
       })
       .catch((err) => addFeed("error", `Could not load towers — ${err.message}`));
+    api.getAdminSettings()
+      .then(setSettings)
+      .catch(() => setSettings(null));
   }, []);
 
   // Load the latest telemetry snapshot whenever the selected tower changes
@@ -213,7 +219,7 @@ export default function ControlCenter() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="page-title">Control center</h1>
-          <p className="page-sub">Simulate sensor telemetry for any tower before hardware is installed</p>
+          <p className="page-sub">Set sensor telemetry for any tower from the control center</p>
         </div>
         <div className="flex items-center gap-4 self-start sm:self-auto">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
@@ -226,6 +232,22 @@ export default function ControlCenter() {
           </span>
         </div>
       </div>
+
+      {hardwareMode && (
+        <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <span className="status-lamp mt-1 bg-amber-500 flex-shrink-0" />
+          <div className="flex-1">
+            <p className="text-xs font-medium text-slate-800">Data source is set to Hardware</p>
+            <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              Manual changes are read-only here. Switch to Control center in{" "}
+              <Link to="/dashboard/system" className="text-slate-800 underline decoration-slate-300 hover:decoration-slate-500">
+                System settings
+              </Link>{" "}
+              to edit telemetry by hand.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[300px,1fr] gap-5 items-start">
         {/* Left: tower picker + scenarios */}
@@ -280,7 +302,7 @@ export default function ControlCenter() {
                 <button
                   key={s.key}
                   onClick={() => triggerScenario(s)}
-                  disabled={!siteId || scenarioBusy !== null}
+                  disabled={!siteId || scenarioBusy !== null || hardwareMode}
                   className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-50"
                 >
                   {scenarioBusy === s.key ? "Sending" : s.label}
@@ -342,6 +364,7 @@ export default function ControlCenter() {
                                 step={row.step}
                                 value={value ?? row.min}
                                 onChange={(e) => setField(row, Number(e.target.value))}
+                                disabled={hardwareMode}
                                 className="flex-1 accent-slate-700"
                               />
                               <span className="w-16 text-right text-xs font-mono tabular-nums text-slate-700">
@@ -358,6 +381,7 @@ export default function ControlCenter() {
                                 step={row.step}
                                 value={value ?? ""}
                                 onChange={(e) => setField(row, e.target.value)}
+                                disabled={hardwareMode}
                                 className="w-32 text-sm font-mono tabular-nums border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
                               />
                               {row.unit && <span className="text-xs text-slate-500">{row.unit}</span>}
@@ -367,6 +391,7 @@ export default function ControlCenter() {
                             <select
                               value={value ?? row.options[0].value}
                               onChange={(e) => setField(row, Number(e.target.value))}
+                              disabled={hardwareMode}
                               className="text-sm border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
                             >
                               {row.options.map((o) => (
@@ -381,6 +406,7 @@ export default function ControlCenter() {
                                   key={v}
                                   type="button"
                                   onClick={() => setField(row, v)}
+                                  disabled={hardwareMode}
                                   className={`text-xs px-3 py-1.5 font-medium transition-colors ${
                                     Number(value) === v ? "bg-slate-900 text-white" : "bg-white text-slate-600 hover:bg-slate-50"
                                   }`}
@@ -405,14 +431,14 @@ export default function ControlCenter() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={resetDrafts}
-                  disabled={dirtyRows.length === 0 || applying}
+                  disabled={dirtyRows.length === 0 || applying || hardwareMode}
                   className="text-xs px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40"
                 >
                   Reset
                 </button>
                 <button
                   onClick={applyChanges}
-                  disabled={dirtyRows.length === 0 || applying || !siteId}
+                  disabled={dirtyRows.length === 0 || applying || !siteId || hardwareMode}
                   className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50"
                 >
                   {applying ? "Sending..." : "Apply changes"}

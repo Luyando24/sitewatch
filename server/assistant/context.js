@@ -1081,9 +1081,9 @@ When asked to predict, state: the site, the signal, the evidence, the confidence
 
 const ROLE_GUIDANCE = {
   super_admin:
-    "The caller is a platform owner with visibility of every tower. Speak at network-operations level and call out cross-site patterns.",
+    "The caller is a platform owner responsible for the towers in its own organization. Speak at network-operations level and call out cross-site patterns inside that scope.",
   admin:
-    "The caller is an administrator with visibility of every tower. Speak at network-operations level and call out cross-site patterns.",
+    "The caller is an administrator responsible for the towers in their own organization. Speak at network-operations level and call out cross-site patterns inside that scope.",
   vendor:
     "The caller owns the towers in scope and can dispatch on-site work. Give them direct maintenance, refuel and security actions.",
   isp:

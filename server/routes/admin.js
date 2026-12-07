@@ -6,11 +6,14 @@ const express = require("express");
 const db = require("../db");
 const { checkThresholds } = require("../alerts");
 const { emitToSite } = require("../broadcast");
+const { authenticateToken, canAccessSite } = require("../auth");
+const settings = require("../lib/settings");
 const router = express.Router();
 
 const ADMIN_ROLES = ["admin", "super_admin"];
 
-// Verify the caller holds a valid Supabase access token with an admin role.
+// Verify the caller holds a valid Supabase access token with an admin role and
+// attach the organization-scoped site list used to authorize demo actions.
 // Roles live in app_metadata (server-controlled), never user_metadata.
 async function requireAdmin(req, res, next) {
   try {
@@ -18,24 +21,20 @@ async function requireAdmin(req, res, next) {
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : null;
     if (!token) return res.status(401).json({ error: "Missing access token" });
 
-    const { data, error } = await db.auth.getUser(token);
-    if (error || !data?.user) {
-      return res.status(401).json({ error: "Invalid or expired token" });
-    }
-
-    const meta = data.user.app_metadata || {};
-    const role = meta.role || (Array.isArray(meta.roles) ? meta.roles[0] : null);
-    if (!ADMIN_ROLES.includes(role)) {
+    const auth = await authenticateToken(token);
+    if (!auth) return res.status(401).json({ error: "Invalid or expired token" });
+    if (!ADMIN_ROLES.includes(auth.role)) {
       return res.status(403).json({ error: "Admin privileges required" });
     }
-    if ((meta.approval_status || "approved") === "pending") {
+    if (auth.approvalStatus === "pending") {
       return res.status(403).json({
         error: "Your account is awaiting approval by the platform owner",
         code: "pending_approval",
       });
     }
 
-    req.authUser = data.user;
+    req.auth = auth;
+    req.authUser = auth.user;
     next();
   } catch (err) {
     res.status(401).json({ error: "Authentication failed" });
@@ -43,6 +42,22 @@ async function requireAdmin(req, res, next) {
 }
 
 router.use(requireAdmin);
+
+// Manual edits are a data source of their own: when the platform is set to
+// hardware, the Control Center and Demo panels must not write readings.
+async function allowManualSource(req, res, next) {
+  try {
+    if ((await settings.dataSource()) === "hardware") {
+      return res.status(409).json({
+        code: "source_locked",
+        error: "Data source is set to Hardware — manual injections are disabled in System settings",
+      });
+    }
+    next();
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
 
 async function handleSingleInjection(io, siteId, category, metric, value) {
   const timestamp = new Date().toISOString();
@@ -74,12 +89,15 @@ async function handleSingleInjection(io, siteId, category, metric, value) {
 }
 
 // POST /api/admin/inject — inject a custom sensor reading
-router.post("/inject", async (req, res) => {
+router.post("/inject", allowManualSource, async (req, res) => {
   try {
     const { site_id, category, metric, value } = req.body;
 
     if (!site_id || !category || !metric || value === undefined) {
       return res.status(400).json({ error: "site_id, category, metric, and value are required" });
+    }
+    if (!canAccessSite(req.auth, site_id)) {
+      return res.status(403).json({ error: "Forbidden" });
     }
 
     const io = req.app.get("io");
@@ -92,7 +110,7 @@ router.post("/inject", async (req, res) => {
 });
 
 // POST /api/admin/scenario — trigger a pre-built demo scenario
-router.post("/scenario", async (req, res) => {
+router.post("/scenario", allowManualSource, async (req, res) => {
   try {
     const { scenario, site_id } = req.body;
     const io = req.app.get("io");
@@ -134,13 +152,63 @@ router.post("/scenario", async (req, res) => {
     const steps = scenarios[scenario];
     if (!steps) return res.status(400).json({ error: `Unknown scenario: ${scenario}` });
 
-    const siteId = site_id || "LSK-001";
+    const siteId = site_id || (req.auth.siteIds || [])[0];
+    if (!siteId) return res.status(400).json({ error: "Choose a tower in your organization" });
+    if (!canAccessSite(req.auth, siteId)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
 
     for (const step of steps) {
       await handleSingleInjection(io, siteId, step.category, step.metric, step.value);
     }
 
     res.json({ success: true, scenario, site_id: siteId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/settings — platform-wide settings
+router.get("/settings", async (req, res) => {
+  try {
+    const values = await settings.getSettings();
+    res.json({ ...values, weather_api_configured: Boolean(process.env.OPENWEATHER_API_KEY) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/admin/settings — update platform-wide settings
+router.patch("/settings", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const updates = {};
+
+    if (body.weather_enabled !== undefined) {
+      if (typeof body.weather_enabled !== "boolean") {
+        return res.status(400).json({ error: "weather_enabled must be true or false" });
+      }
+      updates.weather_enabled = body.weather_enabled;
+    }
+
+    if (body.data_source !== undefined) {
+      if (!settings.DATA_SOURCES.includes(body.data_source)) {
+        return res.status(400).json({
+          error: `data_source must be one of ${settings.DATA_SOURCES.join(", ")}`,
+        });
+      }
+      updates.data_source = body.data_source;
+    }
+
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ error: "Provide weather_enabled or data_source" });
+    }
+
+    let values = await settings.getSettings();
+    for (const [key, value] of Object.entries(updates)) {
+      values = await settings.setSetting(key, value);
+    }
+    res.json({ ...values, weather_api_configured: Boolean(process.env.OPENWEATHER_API_KEY) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

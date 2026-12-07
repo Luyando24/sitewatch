@@ -9,22 +9,17 @@ const TYPE_META = {
 };
 
 const ROLE_LABELS = {
-  admin: "Administrator",
+  org_admin: "Organization Admin",
   vendor: "Tower Operator",
   isp: "ISP Operator",
-  org_admin: "Organization Admin",
 };
 
-const REGISTER_ROLES = {
-  platform: ["admin"],
-  vendor: ["vendor", "org_admin"],
-  isp: ["isp", "org_admin"],
+const ADMIN_ROLES = {
+  vendor: ["org_admin", "vendor"],
+  isp: ["org_admin", "isp"],
 };
 
-const fmtDate = (value) =>
-  value
-    ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
-    : "—";
+const PLANS = ["standard", "growth", "enterprise"];
 
 const money = (n) => {
   const v = Number(n || 0);
@@ -33,66 +28,247 @@ const money = (n) => {
     : `ZMW ${v.toLocaleString("en-US")}`;
 };
 
+const inputClass =
+  "w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300";
+
+function emptyForm() {
+  return {
+    name: "",
+    type: "vendor",
+    plan: "standard",
+    monthly_fee: "",
+    adminName: "",
+    adminEmail: "",
+    adminPassword: "",
+    adminRole: "org_admin",
+  };
+}
+
+function OnboardModal({ onClose, onDone }) {
+  const [form, setForm] = useState(emptyForm());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape" && !busy) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+
+  const set = (key) => (e) => {
+    const value = e.target.value;
+    setForm((prev) => {
+      if (key !== "type") return { ...prev, [key]: value };
+      return { ...prev, type: value, adminRole: "org_admin" };
+    });
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await api.onboardTenant({
+        name: form.name.trim(),
+        type: form.type,
+        plan: form.plan,
+        monthly_fee: form.type === "vendor" ? Number(form.monthly_fee || 0) : 0,
+        admin: {
+          name: form.adminName.trim(),
+          email: form.adminEmail.trim(),
+          password: form.adminPassword,
+          role: form.adminRole,
+        },
+      });
+      onDone({
+        name: form.name.trim(),
+        email: form.adminEmail.trim().toLowerCase(),
+      });
+    } catch (err) {
+      setError(err.message || "Could not onboard this tenant");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-950/40" onClick={busy ? undefined : onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="onboard-title"
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto card shadow-xl"
+      >
+        <div className="card-header sticky top-0 bg-white rounded-t-xl">
+          <h2 id="onboard-title" className="text-sm font-medium text-slate-900">Onboard tenant</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close"
+            className="text-slate-400 hover:text-slate-700 transition-colors disabled:opacity-50"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <form onSubmit={submit} className="p-5 space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="org-name">
+                Organization name
+              </label>
+              <input
+                id="org-name"
+                className={inputClass}
+                value={form.name}
+                onChange={set("name")}
+                placeholder="Copperbelt Towers Ltd"
+                maxLength={80}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="org-type">
+                Type
+              </label>
+              <select id="org-type" className={inputClass} value={form.type} onChange={set("type")}>
+                <option value="vendor">Tower vendor</option>
+                <option value="isp">ISP</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="org-plan">
+                Plan
+              </label>
+              <select id="org-plan" className={inputClass} value={form.plan} onChange={set("plan")}>
+                {PLANS.map((plan) => (
+                  <option key={plan} value={plan} className="capitalize">{plan}</option>
+                ))}
+              </select>
+            </div>
+            {form.type === "vendor" && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="org-fee">
+                  Monthly fee (ZMW)
+                </label>
+                <input
+                  id="org-fee"
+                  type="number"
+                  min={0}
+                  step={100}
+                  className={`${inputClass} tabular-nums`}
+                  value={form.monthly_fee}
+                  onChange={set("monthly_fee")}
+                  placeholder="4500"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-slate-100 pt-4">
+            <p className="text-xs font-medium text-slate-500 mb-3">First administrator</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="admin-name">
+                  Full name
+                </label>
+                <input
+                  id="admin-name"
+                  className={inputClass}
+                  value={form.adminName}
+                  onChange={set("adminName")}
+                  placeholder="Chanda Mwale"
+                  maxLength={80}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="admin-email">
+                  Email
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  className={inputClass}
+                  value={form.adminEmail}
+                  onChange={set("adminEmail")}
+                  placeholder="admin@company.com"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="admin-role">
+                  Role
+                </label>
+                <select id="admin-role" className={inputClass} value={form.adminRole} onChange={set("adminRole")}>
+                  {ADMIN_ROLES[form.type].map((role) => (
+                    <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="admin-password">
+                  Initial password
+                </label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  className={inputClass}
+                  value={form.adminPassword}
+                  onChange={set("adminPassword")}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Share it with the administrator directly — they sign in at the login page.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {error && <p className="text-xs text-red-600">{error}</p>}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} disabled={busy} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={busy} className="btn-primary">
+              {busy ? "Onboarding…" : "Onboard tenant"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function Organizations() {
   const { isSuperAdmin } = useAuth();
   const [orgs, setOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [onboarding, setOnboarding] = useState(false);
 
-  const [registerOrgId, setRegisterOrgId] = useState("");
-  const [regEmail, setRegEmail] = useState("");
-  const [regRole, setRegRole] = useState("");
-  const [regBusy, setRegBusy] = useState(false);
-  const [regError, setRegError] = useState("");
-  const [regResult, setRegResult] = useState(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    api.getOrganizations()
+  const load = () => {
+    return api.getOrganizations()
       .then(setOrgs)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
 
-  const openRegister = (org) => {
-    setRegisterOrgId(org.id);
-    setRegRole(REGISTER_ROLES[org.type]?.[0] || "");
-    setRegEmail("");
-    setRegError("");
-    setRegResult(null);
-    setCopied(false);
-  };
-
-  const registerAccount = async (e) => {
-    e.preventDefault();
-    setRegError("");
-    setRegResult(null);
-    setCopied(false);
-    setRegBusy(true);
-    try {
-      const result = await api.createInvite({ email: regEmail, role: regRole, org_id: registerOrgId });
-      setRegResult(result);
-      setRegEmail("");
-    } catch (err) {
-      setRegError(err.message);
-    } finally {
-      setRegBusy(false);
-    }
-  };
-
-  const copyInviteLink = async () => {
-    if (!regResult) return;
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${regResult.signup_path}`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setRegError("Could not copy to the clipboard");
-    }
-  };
-
   if (loading) return <div className="p-8 text-sm text-slate-600">Loading organizations...</div>;
-  if (error) return <div className="p-8 text-sm text-red-600">{error}</div>;
+  if (error && orgs.length === 0) return <div className="p-8 text-sm text-red-600">{error}</div>;
 
   const platform = orgs.filter((o) => o.type === "platform");
   const vendors = orgs.filter((o) => o.type === "vendor");
@@ -102,147 +278,47 @@ export default function Organizations() {
 
   const OrgRow = ({ o }) => {
     const meta = TYPE_META[o.type] || TYPE_META.vendor;
-    const open = registerOrgId === o.id;
-    const roles = REGISTER_ROLES[o.type] || [];
     return (
-      <div>
-        <div className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors">
-          <div className="w-8 h-8 rounded-md bg-slate-900 text-white text-xs font-medium flex items-center justify-center flex-shrink-0">
-            {o.name?.[0] || "?"}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-medium text-slate-900 truncate">{o.name}</p>
-              <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 flex-shrink-0">
-                <span className={`status-lamp ${meta.lamp}`} />
-                {meta.label}
-              </span>
-              {o.status !== "active" && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-red-600 flex-shrink-0">
-                  <span className="status-lamp bg-red-500" />
-                  {o.status}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5 first-letter:uppercase">{o.plan} plan</p>
-          </div>
-          <div className="hidden sm:flex items-center gap-6 text-right">
-            {o.type === "vendor" && (
-              <div>
-                <p className="text-xs text-slate-500">Towers</p>
-                <p className="text-sm font-medium text-slate-800 tabular-nums">{o.sites_owned}</p>
-              </div>
-            )}
-            {o.type === "isp" && (
-              <div>
-                <p className="text-xs text-slate-500">Tenancies</p>
-                <p className="text-sm font-medium text-slate-800 tabular-nums">{o.tenancies}</p>
-              </div>
-            )}
-            <div>
-              <p className="text-xs text-slate-500">{o.type === "vendor" ? "Fee / mo" : "Revenue / mo"}</p>
-              <p className="text-sm font-medium text-slate-800 tabular-nums">
-                {money(o.type === "vendor" ? o.monthly_fee : o.monthly_revenue)}
-              </p>
-            </div>
-          </div>
-          {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={() => (open ? setRegisterOrgId("") : openRegister(o))}
-              className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline underline-offset-4 flex-shrink-0"
-            >
-              {open ? "Close" : "Register account"}
-            </button>
-          )}
+      <div className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors">
+        <div className="w-8 h-8 rounded-md bg-slate-900 text-white text-xs font-medium flex items-center justify-center flex-shrink-0">
+          {o.name?.[0] || "?"}
         </div>
-
-        {open && (
-          <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-4">
-            <p className="text-xs text-slate-500 mb-3">
-              Register an account for {o.name}. The invite is tied to one email address and expires after
-              seven days. The account stays pending until you approve it in Users &amp; roles.
-            </p>
-
-            <form onSubmit={registerAccount} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_auto] sm:items-end">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="register-email">
-                  Email address
-                </label>
-                <input
-                  id="register-email"
-                  type="email"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="new.user@company.com"
-                  required
-                  className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1" htmlFor="register-role">
-                  Role
-                </label>
-                <select
-                  id="register-role"
-                  value={regRole}
-                  onChange={(e) => setRegRole(e.target.value)}
-                  required
-                  className="w-full text-sm border border-slate-200 rounded-lg px-2.5 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
-                >
-                  {roles.map((role) => (
-                    <option key={role} value={role}>{ROLE_LABELS[role] || role}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={regBusy || !regRole}
-                  className="btn-primary py-2 text-xs disabled:opacity-50"
-                >
-                  {regBusy ? "Generating..." : "Generate invite"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRegisterOrgId("")}
-                  className="btn-secondary py-2 text-xs"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-
-            {regError && (
-              <p className="mt-3 text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{regError}</p>
-            )}
-
-            {regResult && (
-              <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="status-lamp bg-emerald-500" />
-                      <p className="text-xs font-medium text-slate-800">Invite ready for {regResult.email}</p>
-                    </div>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Expires {fmtDate(regResult.expires_at)} · {regResult.org.name}
-                    </p>
-                  </div>
-                  <button
-                    onClick={copyInviteLink}
-                    className="btn-secondary py-1.5 text-xs self-start sm:self-auto"
-                  >
-                    {copied ? "Link copied" : "Copy sign-up link"}
-                  </button>
-                </div>
-                <p className="mt-2 text-[10px] font-mono text-slate-400 break-all" title="Invite code">
-                  {regResult.code}
-                </p>
-              </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium text-slate-900 truncate">{o.name}</p>
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 flex-shrink-0">
+              <span className={`status-lamp ${meta.lamp}`} />
+              {meta.label}
+            </span>
+            {o.status !== "active" && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-red-600 flex-shrink-0">
+                <span className="status-lamp bg-red-500" />
+                {o.status}
+              </span>
             )}
           </div>
-        )}
+          <p className="text-xs text-slate-500 mt-0.5 first-letter:uppercase">{o.plan} plan</p>
+        </div>
+        <div className="hidden sm:flex items-center gap-6 text-right">
+          {o.type === "vendor" && (
+            <div>
+              <p className="text-xs text-slate-500">Towers</p>
+              <p className="text-sm font-medium text-slate-800 tabular-nums">{o.sites_owned}</p>
+            </div>
+          )}
+          {o.type === "isp" && (
+            <div>
+              <p className="text-xs text-slate-500">Tenancies</p>
+              <p className="text-sm font-medium text-slate-800 tabular-nums">{o.tenancies}</p>
+            </div>
+          )}
+          <div>
+            <p className="text-xs text-slate-500">{o.type === "vendor" ? "Fee / mo" : "Revenue / mo"}</p>
+            <p className="text-sm font-medium text-slate-800 tabular-nums">
+              {money(o.type === "vendor" ? o.monthly_fee : o.monthly_revenue)}
+            </p>
+          </div>
+        </div>
       </div>
     );
   };
@@ -265,10 +341,29 @@ export default function Organizations() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
-      <div>
-        <h1 className="page-title">Organizations</h1>
-        <p className="page-sub">Tower vendors and ISPs hosted on the platform</p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="page-title">Organizations</h1>
+          <p className="page-sub">Tower vendors and ISPs hosted on the platform</p>
+        </div>
+        {isSuperAdmin && (
+          <button
+            onClick={() => { setOnboarding(true); setNotice(""); }}
+            className="btn-primary text-xs px-3 py-1.5 self-start sm:self-auto"
+          >
+            Onboard tenant
+          </button>
+        )}
       </div>
+
+      {notice && (
+        <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">
+          {notice}
+        </div>
+      )}
+      {error && (
+        <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
@@ -295,6 +390,18 @@ export default function Organizations() {
         subtitle="Operators renting capacity across towers"
         items={isps}
       />
+
+      {onboarding && (
+        <OnboardModal
+          onClose={() => setOnboarding(false)}
+          onDone={({ name, email }) => {
+            setOnboarding(false);
+            setError("");
+            setNotice(`${name} onboarded. ${email} signs in with the initial password you set.`);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }

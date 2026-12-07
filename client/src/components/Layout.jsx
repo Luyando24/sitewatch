@@ -82,10 +82,23 @@ const getIcon = (label) => {
           <path strokeLinecap="round" strokeLinejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01" />
         </svg>
       );
+    case "Alert routing":
+      return (
+        <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
+        </svg>
+      );
     case "Users":
       return (
         <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" />
+        </svg>
+      );
+    case "System settings":
+      return (
+        <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+          <rect x="3" y="8" width="18" height="8" rx="4" />
+          <circle cx="15.5" cy="12" r="2.25" />
         </svg>
       );
     case "Control center":
@@ -142,10 +155,11 @@ export default function Layout() {
     // Show toast on new critical alerts
     on("alert", (alert) => {
       if (alert.severity === "critical" || alert.severity === "high") {
-        setToasts((prev) => [...prev.slice(-3), { ...alert, id: Date.now() }]);
+        const toastId = Date.now();
+        setToasts((prev) => [...prev.slice(-3), { ...alert, id: toastId }]);
         setAlertCount((c) => c + 1);
         playAlertTone(alert.severity);
-        setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== alert.id)), 6000);
+        setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toastId)), 10000);
       }
     });
   }, []);
@@ -226,6 +240,14 @@ export default function Layout() {
               <span className="flex-shrink-0 leading-none">{getIcon("Users")}</span>
               <span>Users & roles</span>
             </NavLink>
+            <NavLink
+              to="/dashboard/alert-routing"
+              onClick={closeSidebar}
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              <span className="flex-shrink-0 leading-none">{getIcon("Alert routing")}</span>
+              <span>Alert routing</span>
+            </NavLink>
             {isAdmin && (
               <>
                 <NavLink
@@ -235,6 +257,14 @@ export default function Layout() {
                 >
                   <span className="flex-shrink-0 leading-none">{getIcon("Organizations")}</span>
                   <span>Organizations</span>
+                </NavLink>
+                <NavLink
+                  to="/dashboard/system"
+                  onClick={closeSidebar}
+                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                >
+                  <span className="flex-shrink-0 leading-none">{getIcon("System settings")}</span>
+                  <span>System settings</span>
                 </NavLink>
                 <NavLink
                   to="/dashboard/control-center"

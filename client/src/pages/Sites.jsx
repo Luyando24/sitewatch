@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import { useAuth } from "../context/AuthContext";
+import SiteFormModal from "../components/SiteFormModal";
 
 const STATUS_CONFIG = {
   up:       { dot: "bg-emerald-500", label: "Online"   },
@@ -15,6 +16,7 @@ export default function Sites() {
   const [sites, setSites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
+  const [creating, setCreating] = useState(false);
   const { on } = useSocket();
 
   const load = async () => {
@@ -49,7 +51,7 @@ export default function Sites() {
             {isIsp ? `${sites.length} towers you're connected to` : `${sites.length} infrastructure sites`}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {["all", "up", "degraded", "down"].map((f) => (
             <button
               key={f}
@@ -61,6 +63,12 @@ export default function Sites() {
               {f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
+          <button onClick={() => setCreating(true)} className="btn-primary text-xs px-3 py-1.5 ml-1">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            New tower
+          </button>
         </div>
       </div>
 
@@ -127,14 +135,21 @@ export default function Sites() {
                   </p>
                 </div>
                 <div className="text-center">
-                  <p className="text-xs text-slate-500">Type</p>
-                  <p className="text-sm font-medium text-slate-800 capitalize">{site.tower_type}</p>
+                  <p className="text-xs text-slate-500">Sensors</p>
+                  <p className="text-sm font-medium text-slate-800 tabular-nums">{site.config?.sensors?.length ?? 0}</p>
                 </div>
               </div>
             </Link>
           );
         })}
       </div>
+
+      {creating && (
+        <SiteFormModal
+          onClose={() => setCreating(false)}
+          onSaved={() => { setCreating(false); load(); }}
+        />
+      )}
     </div>
   );
 }

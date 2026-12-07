@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import useScopedSites from "../hooks/useScopedSites";
 import { tidyMessage } from "../lib/labels";
 import { assessFlood, floodTrend, FLOOD_META, FLOOD_IMPACT } from "../lib/flood";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-
-const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
 
 const ENV_ALERT_TYPES = new Set([
   "high_temperature",
@@ -36,7 +35,7 @@ function SensorStatus({ label, value, active, icon }) {
 }
 
 export default function Environment() {
-  const [selectedSite, setSelectedSite] = useState("LSK-001");
+  const [selectedSite, setSelectedSite] = useState("");
   const [tempData, setTempData] = useState([]);
   const [humData, setHumData] = useState([]);
   const [waterData, setWaterData] = useState([]);
@@ -45,6 +44,12 @@ export default function Environment() {
   const [floodRow, setFloodRow] = useState(null);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
+  const { siteIds } = useScopedSites();
+  const siteIdsKey = siteIds.join(",");
+
+  useEffect(() => {
+    if (siteIds.length && !siteIds.includes(selectedSite)) setSelectedSite(siteIds[0]);
+  }, [siteIdsKey]);
 
   const load = async () => {
     setLoading(true);
@@ -84,6 +89,7 @@ export default function Environment() {
   };
 
   useEffect(() => {
+    if (!selectedSite) return;
     load();
     const refresh = setInterval(load, 5 * 60 * 1000);
     on("reading", ({ siteId, category, metric, value }) => {
@@ -134,9 +140,10 @@ export default function Environment() {
         <select
           value={selectedSite}
           onChange={(e) => setSelectedSite(e.target.value)}
+          disabled={siteIds.length === 0}
           className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-yellow-500 self-start sm:self-auto"
         >
-          {SITES.map((s) => <option key={s} value={s}>{s}</option>)}
+          {siteIds.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </div>
 

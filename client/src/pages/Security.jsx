@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import useScopedSites from "../hooks/useScopedSites";
 import { alertLabel, tidyMessage } from "../lib/labels";
-
-const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
 
 // Placeholder CCTV feed tiles
 function CCTVTile({ siteId, channel }) {
@@ -27,11 +26,17 @@ function CCTVTile({ siteId, channel }) {
 const SEVERITY_LAMP = { critical: "bg-red-500", high: "bg-orange-500", medium: "bg-amber-500", low: "bg-slate-400" };
 
 export default function Security() {
-  const [selectedSite, setSelectedSite] = useState("LSK-001");
+  const [selectedSite, setSelectedSite] = useState("");
   const [alerts, setAlerts] = useState([]);
   const [intrusionEvents, setIntrusionEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
+  const { siteIds } = useScopedSites();
+  const siteIdsKey = siteIds.join(",");
+
+  useEffect(() => {
+    if (siteIds.length && !siteIds.includes(selectedSite)) setSelectedSite(siteIds[0]);
+  }, [siteIdsKey]);
 
   const load = async () => {
     setLoading(true);
@@ -50,6 +55,10 @@ export default function Security() {
   };
 
   useEffect(() => {
+    if (!selectedSite) {
+      setLoading(false);
+      return;
+    }
     load();
     on("alert", (alert) => {
       if (alert.type === "intrusion") {
@@ -81,9 +90,10 @@ export default function Security() {
         <select
           value={selectedSite}
           onChange={(e) => setSelectedSite(e.target.value)}
+          disabled={siteIds.length === 0}
           className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-yellow-500 self-start sm:self-auto"
         >
-          {SITES.map((s) => <option key={s} value={s}>{s}</option>)}
+          {siteIds.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </div>
 

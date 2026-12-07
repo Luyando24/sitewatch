@@ -11,7 +11,7 @@
 const express = require("express");
 const db = require("../db");
 const { requireAuth } = require("../auth");
-const { signInvite } = require("../lib/invites");
+const { createAccount } = require("../lib/accounts");
 const { isValidOrgRole } = require("../lib/org-roles");
 
 const router = express.Router();
@@ -88,16 +88,19 @@ router.get("/", async (req, res) => {
   }
 });
 
-// POST /api/users/invites — mint a signed invite code for an email address
-router.post("/invites", async (req, res) => {
+// POST /api/users — create an account inside an organization. A manager sets
+// the initial password and hands it over; the account is approved immediately.
+// Platform managers choose the organization, org admins are pinned to their own.
+router.post("/", async (req, res) => {
   try {
-    const { email, role } = req.body || {};
-    const orgId = isPlatformManager(req.auth) ? req.body?.org_id : req.auth.orgId;
-
-    if (!orgId) return res.status(400).json({ error: "Choose an organization for the invite" });
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim())) {
-      return res.status(400).json({ error: "Enter a valid email address" });
+    const body = req.body || {};
+    const role = String(body.role || "").trim();
+    if (PROTECTED_ROLES.includes(role)) {
+      return res.status(400).json({ error: "This role cannot be created here" });
     }
+
+    const orgId = isPlatformManager(req.auth) ? String(body.org_id || "").trim() : req.auth.orgId;
+    if (!orgId) return res.status(400).json({ error: "Choose an organization for the account" });
 
     const { data: org, error } = await db
       .from("organizations")
@@ -109,19 +112,20 @@ router.post("/invites", async (req, res) => {
     if (org.status !== "active") {
       return res.status(400).json({ error: "This organization is suspended" });
     }
-    if (!isValidOrgRole(org.type, role)) {
-      return res.status(400).json({ error: `The ${role} role is not valid for a ${org.type} organization` });
+    if (org.type === "platform" && req.auth.role !== "super_admin") {
+      return res.status(403).json({ error: "Only the platform owner can create platform accounts" });
     }
 
-    const { code, payload } = signInvite({ email, role, org });
-    res.status(201).json({
-      code,
-      email: String(email).trim().toLowerCase(),
+    const created = await createAccount({
+      org,
+      name: body.name,
+      email: body.email,
+      password: body.password,
       role,
-      org: { id: org.id, name: org.name, type: org.type },
-      expires_at: new Date(payload.exp * 1000).toISOString(),
-      signup_path: `/signup?code=${encodeURIComponent(code)}`,
     });
+    if (created.error) return res.status(created.status).json({ error: created.error });
+
+    res.status(201).json(created.user);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

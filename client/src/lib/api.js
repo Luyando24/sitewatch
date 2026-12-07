@@ -1,15 +1,33 @@
+import { supabase } from "./supabase";
+import { getAccessToken, refreshAccessToken } from "./session";
+
 const API = import.meta.env.VITE_API_URL || "";
 
-async function request(path, options = {}) {
-  const token = localStorage.getItem("sw360_token");
-  const res = await fetch(`${API}${path}`, {
+async function send(path, options, token) {
+  return fetch(`${API}${path}`, {
+    ...options,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
-    ...options,
   });
+}
+
+// A 401 means the token the server saw was stale or revoked. Force a session
+// refresh and retry once; sign out only when the refresh token is dead.
+async function request(path, options = {}) {
+  let res = await send(path, options, await getAccessToken());
+
+  if (res.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed.token) {
+      res = await send(path, options, refreshed.token);
+    } else if (refreshed.expired && supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
+  }
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || "Request failed");
@@ -18,10 +36,21 @@ async function request(path, options = {}) {
 }
 
 async function download(path, filename) {
-  const token = localStorage.getItem("sw360_token");
-  const res = await fetch(`${API}${path}`, {
+  const token = await getAccessToken();
+  let res = await fetch(`${API}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+
+  if (res.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (!refreshed.token) {
+      if (refreshed.expired && supabase) await supabase.auth.signOut().catch(() => {});
+      throw new Error("Download failed");
+    }
+    res = await fetch(`${API}${path}`, {
+      headers: { Authorization: `Bearer ${refreshed.token}` },
+    });
+  }
   if (!res.ok) throw new Error("Download failed");
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -39,6 +68,8 @@ export const api = {
   getSites: ()              => request("/api/sites"),
   getSite: (id)             => request(`/api/sites/${id}`),
   getSiteUptime: (id, days) => request(`/api/sites/${id}/uptime?days=${days}`),
+  createSite: (body)        => request("/api/sites", { method: "POST", body: JSON.stringify(body) }),
+  updateSite: (id, body)    => request(`/api/sites/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   // Readings
   getReadings: (params)     => request(`/api/readings?${new URLSearchParams(params)}`),
@@ -72,16 +103,25 @@ export const api = {
 
   // Organizations (admin)
   getOrganizations: ()      => request("/api/orgs"),
-
-  // Sign up with an organization invite code
-  signup: (body)            => request("/api/signup", { method: "POST", body: JSON.stringify(body) }),
+  onboardTenant: (body)     => request("/api/orgs", { method: "POST", body: JSON.stringify(body) }),
+  getOrgAlertEmails: (id)   => request(`/api/orgs/${encodeURIComponent(id)}/alert-emails`),
+  updateOrgAlertEmails: (id, body) =>
+    request(`/api/orgs/${encodeURIComponent(id)}/alert-emails`, { method: "PATCH", body: JSON.stringify(body) }),
 
   // Users & roles (admin / org_admin)
   getUsers: (orgId)         => request(`/api/users${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`),
+  createUser: (body)        => request("/api/users", { method: "POST", body: JSON.stringify(body) }),
   updateUser: (id, body)    => request(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
-  createInvite: (body)      => request("/api/users/invites", { method: "POST", body: JSON.stringify(body) }),
 
   // Admin
   injectReading: (body)     => request("/api/admin/inject", { method: "POST", body: JSON.stringify(body) }),
   triggerScenario: (body)   => request("/api/admin/scenario", { method: "POST", body: JSON.stringify(body) }),
+  getAdminSettings: ()      => request("/api/admin/settings"),
+  updateAdminSettings: (body) => request("/api/admin/settings", { method: "PATCH", body: JSON.stringify(body) }),
+
+  // Hardware devices (per tower)
+  getDevices: (siteId)      => request(`/api/devices?site_id=${encodeURIComponent(siteId)}`),
+  createDevice: (body)      => request("/api/devices", { method: "POST", body: JSON.stringify(body) }),
+  updateDevice: (id, body)  => request(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  rotateDeviceKey: (id)     => request(`/api/devices/${encodeURIComponent(id)}/rotate`, { method: "POST" }),
 };

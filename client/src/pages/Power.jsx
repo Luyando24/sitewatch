@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import useScopedSites from "../hooks/useScopedSites";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
 } from "recharts";
 
-const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
 const SOURCE_COLORS = { Grid: "#eab308", Solar: "#f97316", Generator: "#475569" };
 const SOURCE_LAMP = { Grid: "bg-yellow-500", Solar: "bg-orange-500", Generator: "bg-slate-600" };
 const PERIODS = ["daily", "weekly", "monthly", "quarterly", "yearly"];
@@ -22,12 +22,18 @@ function PowerSourceBadge({ source }) {
 
 export default function Power() {
   const [period, setPeriod] = useState("weekly");
-  const [selectedSite, setSelectedSite] = useState("LSK-001");
+  const [selectedSite, setSelectedSite] = useState("");
   const [utilization, setUtilization] = useState([]);
   const [timeline, setTimeline] = useState([]);
   const [liveSources, setLiveSources] = useState({});
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
+  const { siteIds, loaded } = useScopedSites();
+  const siteIdsKey = siteIds.join(",");
+
+  useEffect(() => {
+    if (siteIds.length && !siteIds.includes(selectedSite)) setSelectedSite(siteIds[0]);
+  }, [siteIdsKey]);
 
   const load = async () => {
     try {
@@ -44,11 +50,11 @@ export default function Power() {
     }
   };
 
-  // Load live power sources for all sites
+  // Load live power sources for every tower in scope
   const loadLive = async () => {
     const sources = {};
     await Promise.all(
-      SITES.map(async (sid) => {
+      siteIds.map(async (sid) => {
         try {
           const latest = await api.getLatest(sid);
           const src = latest.find((r) => r.metric === "power_source");
@@ -60,6 +66,10 @@ export default function Power() {
   };
 
   useEffect(() => {
+    if (!selectedSite) {
+      setLoading(false);
+      return;
+    }
     load();
     loadLive();
     on("reading", ({ siteId, metric, value }) => {
@@ -88,7 +98,11 @@ export default function Power() {
           <span className="text-xs text-slate-500 flex items-center gap-1.5"><span className="live-dot" /> Live</span>
         </div>
         <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-          {SITES.map((sid) => (
+          {siteIds.length === 0 ? (
+            <p className="col-span-full text-sm text-slate-500 py-2">
+              {loaded ? "No towers in your organization yet." : "Loading towers..."}
+            </p>
+          ) : siteIds.map((sid) => (
             <div key={sid} className="text-center p-3 rounded-lg bg-slate-50">
               <p className="text-xs font-medium text-slate-500 mb-2 font-mono">{sid}</p>
               <PowerSourceBadge source={liveSources[sid] || "—"} />
@@ -104,9 +118,10 @@ export default function Power() {
           <select
             value={selectedSite}
             onChange={(e) => setSelectedSite(e.target.value)}
+            disabled={siteIds.length === 0}
             className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-yellow-500"
           >
-            {SITES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {siteIds.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         <div className="flex flex-wrap gap-1.5">

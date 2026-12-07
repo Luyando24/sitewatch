@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
+import useScopedSites from "../hooks/useScopedSites";
 import { tidyMessage } from "../lib/labels";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine,
 } from "recharts";
-
-const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
 
 function FuelGaugeCircle({ level, siteId }) {
   const pct = Math.min(100, Math.max(0, level || 0));
@@ -45,13 +44,19 @@ function FuelGaugeCircle({ level, siteId }) {
 }
 
 export default function Fuel() {
-  const [selectedSite, setSelectedSite] = useState("LSK-001");
+  const [selectedSite, setSelectedSite] = useState("");
   const [readings, setReadings] = useState([]);
   const [fuelLevels, setFuelLevels] = useState({});
   const [genRuntime, setGenRuntime] = useState({});
   const [theftAlerts, setTheftAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
+  const { siteIds, loaded } = useScopedSites();
+  const siteIdsKey = siteIds.join(",");
+
+  useEffect(() => {
+    if (siteIds.length && !siteIds.includes(selectedSite)) setSelectedSite(siteIds[0]);
+  }, [siteIdsKey]);
 
   const load = async () => {
     setLoading(true);
@@ -71,7 +76,7 @@ export default function Fuel() {
       const levels = {};
       const runtimes = {};
       await Promise.all(
-        SITES.map(async (sid) => {
+        siteIds.map(async (sid) => {
           try {
             const latest = await api.getLatest(sid);
             const lvl = latest.find((r) => r.metric === "diesel_level");
@@ -91,6 +96,10 @@ export default function Fuel() {
   };
 
   useEffect(() => {
+    if (!selectedSite) {
+      setLoading(false);
+      return;
+    }
     load();
     on("reading", ({ siteId, category, metric, value }) => {
       if (category === "fuel" && metric === "diesel_level") {
@@ -119,7 +128,11 @@ export default function Fuel() {
 
       {/* Fuel gauges grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-        {SITES.map((sid) => (
+        {siteIds.length === 0 ? (
+          <p className="col-span-full card p-4 text-sm text-slate-500">
+            {loaded ? "No towers in your organization yet." : "Loading towers..."}
+          </p>
+        ) : siteIds.map((sid) => (
           <FuelGaugeCircle key={sid} siteId={sid} level={fuelLevels[sid]} />
         ))}
       </div>
@@ -141,7 +154,7 @@ export default function Fuel() {
               </tr>
             </thead>
             <tbody>
-              {SITES.map((sid) => {
+              {siteIds.map((sid) => {
                 const rt = genRuntime[sid] || 0;
                 const fuel = fuelLevels[sid] || 0;
                 const urgent = rt > 350;
@@ -186,9 +199,10 @@ export default function Fuel() {
           <select
             value={selectedSite}
             onChange={(e) => setSelectedSite(e.target.value)}
+            disabled={siteIds.length === 0}
             className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-yellow-500"
           >
-            {SITES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {siteIds.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         <div className="card-body">
