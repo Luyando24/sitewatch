@@ -117,21 +117,22 @@ Pass `auto` (or omit the password) to have a strong password generated and print
 npm run dev
 ```
 
-This starts **server + simulator + client** concurrently with color-coded output.
+This starts **server + client** concurrently with color-coded output. The
+simulator is not part of the dev pipeline — readings come from the Control
+Center / Demo controls or registered hardware.
 
 Open **http://localhost:5173**
 
-> **Or start individually** (three separate PowerShell tabs):
+> **Or start individually** (two separate PowerShell tabs):
 > ```powershell
 > # Tab 1
 > cd server; npm run dev
 >
 > # Tab 2
-> cd simulator; npm start
->
-> # Tab 3
 > cd client; npm run dev
 > ```
+>
+> The simulator is opt-in only: `cd simulator; npm start`.
 
 ---
 
@@ -196,7 +197,7 @@ status codes and a ready-to-flash ESP32 sketch.
                                               [Supabase]
 ```
 
-- **`/simulator`** — local development tool that posts realistic time-series readings over HTTP. It is **not** deployed: the Fly image runs the API only, and production telemetry comes from manual Control Center / Demo injections or registered hardware devices
+- **`/simulator`** — local development tool that posts realistic time-series readings over HTTP. It is **not** deployed and **not** started by `npm run dev`: the Fly image runs the API only, and telemetry comes from manual Control Center / Demo injections or registered hardware devices
 - **`/server`** — Receives readings, persists to Supabase, runs alert logic, and pushes live updates to the frontend via Socket.IO
 - **`/client`** — React (Vite + Tailwind) dashboard with 8 pages
 - **`/hardware`** — ESP32 sample sketch and device integration guide

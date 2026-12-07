@@ -10,8 +10,8 @@
     "server": "npm run --prefix server dev",
     "simulator": "npm run --prefix simulator start",
     "client": "npm run --prefix client dev",
-    "dev": "concurrently --kill-others-on-fail --names \"server,sim,client\" --prefix-colors \"blue,yellow,green\" \"npm run server\" \"npm run simulator\" \"npm run client\"",
-    "dev:app": "concurrently --kill-others-on-fail --names \"server,client\" --prefix-colors \"blue,green\" \"npm run server\" \"npm run client\""
+    "dev": "concurrently --kill-others-on-fail --names \"server,client\" --prefix-colors \"blue,green\" \"npm run server\" \"npm run client\"",
+    "dev:app": "npm run dev"
   },
   "dependencies": {
     "concurrently": "^9.1.2"
