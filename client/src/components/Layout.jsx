@@ -12,6 +12,7 @@ const NAV = [
   { to: "/dashboard/power",        label: "Power" },
   { to: "/dashboard/fuel",         label: "Fuel & Gen" },
   { to: "/dashboard/security",     label: "Security" },
+  { to: "/dashboard/cctv",         label: "CCTV" },
   { to: "/dashboard/environment",  label: "Environment" },
   { to: "/dashboard/commercial",   label: "Commercial" },
   { to: "/dashboard/reports",      label: "Reports" },
@@ -62,6 +63,12 @@ const getIcon = (label) => {
       return (
         <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 3v10.158a4 4 0 106 0V3a3 3 0 10-6 0z" />
+        </svg>
+      );
+    case "CCTV":
+      return (
+        <svg className={css} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
         </svg>
       );
     case "Commercial":

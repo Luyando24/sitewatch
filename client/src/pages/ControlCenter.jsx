@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import AnimatedNumber from "../hooks/useAnimatedNumber";
+import IntrusionCamera from "../components/IntrusionCamera";
 import { alertLabel, tidyMessage } from "../lib/labels";
 
 const SCENARIOS = [
@@ -102,6 +103,7 @@ export default function ControlCenter() {
   const liveRef = useRef(new Map());
   const siteIdRef = useRef("");
   const latestRef = useRef({});
+  const cameraRef = useRef(null);
 
   const addFeed = (kind, text, feedKey) => {
     setFeed((prev) => {
@@ -173,6 +175,17 @@ export default function ControlCenter() {
       const k = `${r.category}:${r.metric}`;
       latestRef.current = { ...latestRef.current, [k]: r.value };
       setLatest((prev) => ({ ...prev, [k]: r.value }));
+
+      // Security sensors wake the webcam: an intrusion or motion hit pulls a
+      // snapshot from the browser camera without leaving the Control Center.
+      const intrusion = r.category === "security" && r.metric === "intrusion" && Number(r.value) === 1;
+      const motion = r.category === "environment" && r.metric === "motion" && Number(r.value) === 1;
+      if (intrusion || motion) {
+        cameraRef.current?.trigger({
+          source: intrusion ? "intrusion" : "motion",
+          siteId: r.siteId,
+        });
+      }
     });
     on("alert", (a) => {
       if (a.site_id !== siteId) return;
@@ -591,6 +604,8 @@ export default function ControlCenter() {
               </div>
             </div>
           </div>
+
+          <IntrusionCamera ref={cameraRef} siteName={site ? `${site.name} · ${site.id}` : ""} />
 
           <div className="card">
             <div className="card-header">

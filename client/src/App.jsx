@@ -10,6 +10,7 @@ import SiteDetail from "./pages/SiteDetail";
 import Power from "./pages/Power";
 import Fuel from "./pages/Fuel";
 import Security from "./pages/Security";
+import Cctv from "./pages/Cctv";
 import Environment from "./pages/Environment";
 import Commercial from "./pages/Commercial";
 import Reports from "./pages/Reports";
@@ -116,6 +117,7 @@ export default function App() {
             <Route path="power" element={<Power />} />
             <Route path="fuel" element={<Fuel />} />
             <Route path="security" element={<Security />} />
+            <Route path="cctv" element={<Cctv />} />
             <Route path="environment" element={<Environment />} />
             <Route path="commercial" element={<Commercial />} />
             <Route path="reports" element={<Reports />} />
