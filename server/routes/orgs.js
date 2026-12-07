@@ -13,18 +13,28 @@ router.get("/", requireAuth, requireRole("admin", "super_admin"), async (req, re
     ]);
 
     const sitesById = new Map((sites || []).map((s) => [s.id, s]));
+    // The platform administrator sees revenue only from platform-owned towers.
+    const hideVendorRevenue = req.auth.role === "admin";
+    const platformOrgIds = new Set((orgs || []).filter((o) => o.type === "platform").map((o) => o.id));
+    const platformSiteIds = new Set(
+      (sites || []).filter((s) => platformOrgIds.has(s.owner_org_id)).map((s) => s.id)
+    );
+
     const result = (orgs || []).map((org) => {
       const ownedSites = (sites || []).filter((s) => s.owner_org_id === org.id);
       const ownedIds = new Set(ownedSites.map((s) => s.id));
       const ownTenancies = (tenants || []).filter((t) => t.tenant_org_id === org.id);
       const vendorTenancies = (tenants || []).filter((t) => ownedIds.has(t.site_id));
       const tenancyRows = org.type === "isp" ? ownTenancies : vendorTenancies;
+      const revenueRows = hideVendorRevenue
+        ? tenancyRows.filter((t) => platformSiteIds.has(t.site_id))
+        : tenancyRows;
 
       return {
         ...org,
         sites_owned: ownedSites.length,
         tenancies: tenancyRows.length,
-        monthly_revenue: +(tenancyRows.reduce((sum, t) => sum + (t.monthly_revenue || 0), 0)).toFixed(0),
+        monthly_revenue: +(revenueRows.reduce((sum, t) => sum + (t.monthly_revenue || 0), 0)).toFixed(0),
       };
     });
 

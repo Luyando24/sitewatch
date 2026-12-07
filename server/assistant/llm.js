@@ -46,9 +46,6 @@ async function request(model, messages, maxTokens, remainingMs) {
       temperature: 0.2,
     };
 
-    // Reasoning models spend completion budget on hidden tokens.
-    if (model.startsWith("openai/gpt-oss")) payload.reasoning_effort = "low";
-
     let response;
     try {
       response = await fetch(ENDPOINT, {

@@ -32,11 +32,14 @@ function initState(siteId) {
     smoke: 0,
     doorOpen: false,
     motionDetected: false,
+    rainfall: i === 1 ? rand(1, 4) : rand(0, 2),
+    waterLevel: rand(0, 2),
     // Incident scenarios (seeded)
     gridOutage: i === 1 || i === 4, // LSK-002 & LSK-005: generator failover
     theftAnomaly: false,
     theftNextAt: i === 2 ? Date.now() + 20000 : Infinity, // LSK-003: theft at 20s
     highTempAnomaly: i === 3, // LSK-004: starts with high temp
+    floodNextAt: i === 1 ? Date.now() + 45000 : Infinity, // LSK-002: flood event at 45s
   };
 }
 
@@ -143,6 +146,21 @@ async function tick(siteId) {
   if (Math.random() < 0.03) s.doorOpen = !s.doorOpen;
   s.motionDetected = Math.random() < 0.04;
 
+  // — Flood conditions —
+  if (now >= s.floodNextAt) {
+    s.floodNextAt = Infinity;
+    s.rainfall = rand(65, 85);
+    console.log(`[${siteId}] FLOOD EVENT simulated — torrential rainfall`);
+  }
+  // Rain decays toward the dry-season baseline; storm cells dissipate
+  const rainBaseline = 1.5;
+  s.rainfall = clamp(s.rainfall + (rainBaseline - s.rainfall) * 0.05 + rand(-1, 1), 0, 90);
+  if (s.rainfall >= 20) {
+    s.waterLevel = clamp(s.waterLevel + s.rainfall * 0.03, 0, 60);
+  } else {
+    s.waterLevel = clamp(s.waterLevel - rand(0.3, 0.9), 0, 60);
+  }
+
   // — Send all metrics sequentially or concurrently —
   const promises = [
     sendReading(siteId, "power", "grid_voltage", s.gridVoltage, "V"),
@@ -156,6 +174,8 @@ async function tick(siteId) {
     sendReading(siteId, "environment", "temperature", s.temperature, "°C"),
     sendReading(siteId, "environment", "humidity", s.humidity, "%"),
     sendReading(siteId, "environment", "smoke", s.smoke, "ppm"),
+    sendReading(siteId, "environment", "rainfall", +s.rainfall.toFixed(1), "mm/h"),
+    sendReading(siteId, "environment", "water_level", +s.waterLevel.toFixed(1), "cm"),
     sendReading(siteId, "environment", "door_open", s.doorOpen ? 1 : 0, "bool"),
     sendReading(siteId, "environment", "motion", s.motionDetected ? 1 : 0, "bool"),
     sendReading(siteId, "environment", "equipment_fault", Math.random() < 0.005 ? 1 : 0, "bool"),

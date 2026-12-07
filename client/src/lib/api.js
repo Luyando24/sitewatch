@@ -46,6 +46,7 @@ export const api = {
   getPowerTimeline: (siteId)=> request(`/api/readings/power-source-timeline?site_id=${siteId}`),
   getPowerUtilization: (siteId, period) =>
     request(`/api/readings/power-utilization?site_id=${siteId}&period=${period}`),
+  getFloodRisk: ()          => request("/api/readings/flood-risk"),
 
   // Alerts
   getAlerts: (params = {})  => request(`/api/alerts?${new URLSearchParams(params)}`),
@@ -71,6 +72,14 @@ export const api = {
 
   // Organizations (admin)
   getOrganizations: ()      => request("/api/orgs"),
+
+  // Sign up with an organization invite code
+  signup: (body)            => request("/api/signup", { method: "POST", body: JSON.stringify(body) }),
+
+  // Users & roles (admin / org_admin)
+  getUsers: (orgId)         => request(`/api/users${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`),
+  updateUser: (id, body)    => request(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  createInvite: (body)      => request("/api/users/invites", { method: "POST", body: JSON.stringify(body) }),
 
   // Admin
   injectReading: (body)     => request("/api/admin/inject", { method: "POST", body: JSON.stringify(body) }),

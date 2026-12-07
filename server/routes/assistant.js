@@ -17,7 +17,7 @@ const router = express.Router();
 
 // Roles with operational responsibility for at least one tower scope.
 // `operator` is a legacy dashboard role and is not granted the assistant.
-const ASSISTANT_ROLES = new Set(["super_admin", "admin", "vendor", "isp"]);
+const ASSISTANT_ROLES = new Set(["super_admin", "admin", "vendor", "isp", "org_admin"]);
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 30;

@@ -1,0 +1,204 @@
+/**
+ * /api/users — organization-scoped user and role management.
+ *
+ * Authorization (server-enforced, roles from app_metadata):
+ *   super_admin          : every user; may modify platform administrators
+ *   admin                : every user; may not modify platform administrators
+ *   org_admin            : only users of their own organization
+ *
+ * Self-service roles never include super_admin or the legacy operator role.
+ */
+const express = require("express");
+const db = require("../db");
+const { requireAuth } = require("../auth");
+const { signInvite } = require("../lib/invites");
+const { isValidOrgRole } = require("../lib/org-roles");
+
+const router = express.Router();
+
+const MANAGER_ROLES = ["super_admin", "admin", "org_admin"];
+const PROTECTED_ROLES = ["super_admin", "operator"];
+const BAN_DURATION = "876000h"; // ~100 years; "none" lifts the ban
+
+function isPlatformManager(auth) {
+  return auth.role === "super_admin" || auth.role === "admin";
+}
+
+function serialize(user) {
+  const meta = user.app_metadata || {};
+  const bannedUntil = user.banned_until ? new Date(user.banned_until) : null;
+  const suspended = Boolean(bannedUntil && bannedUntil > new Date());
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.user_metadata?.name || user.email?.split("@")[0] || "User",
+    role: meta.role || (Array.isArray(meta.roles) ? meta.roles[0] : null) || "operator",
+    org_id: meta.org_id || null,
+    org_name: meta.org_name || null,
+    org_type: meta.org_type || null,
+    approval_status: meta.approval_status || "approved",
+    status: suspended ? "suspended" : "active",
+    banned_until: suspended ? user.banned_until : null,
+    created_at: user.created_at || null,
+    last_sign_in_at: user.last_sign_in_at || null,
+  };
+}
+
+async function listAllUsers() {
+  const perPage = 200;
+  const users = [];
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await db.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    users.push(...data.users);
+    if (data.users.length < perPage) return users;
+  }
+}
+
+router.use(requireAuth, (req, res, next) => {
+  if (!MANAGER_ROLES.includes(req.auth.role)) {
+    return res.status(403).json({ error: "User management requires an administrator role" });
+  }
+  if (req.auth.role === "org_admin" && !req.auth.orgId) {
+    return res.status(403).json({ error: "This account is not attached to an organization" });
+  }
+  next();
+});
+
+// GET /api/users — users visible to the caller
+router.get("/", async (req, res) => {
+  try {
+    const rows = (await listAllUsers()).map(serialize);
+
+    let visible = rows;
+    if (!isPlatformManager(req.auth)) {
+      visible = rows.filter((u) => u.org_id && u.org_id === req.auth.orgId);
+    } else if (req.query.org_id) {
+      visible = rows.filter((u) => u.org_id === req.query.org_id);
+    }
+
+    visible.sort(
+      (a, b) =>
+        (a.org_name || "").localeCompare(b.org_name || "") ||
+        String(a.email || "").localeCompare(String(b.email || ""))
+    );
+    res.json(visible);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/users/invites — mint a signed invite code for an email address
+router.post("/invites", async (req, res) => {
+  try {
+    const { email, role } = req.body || {};
+    const orgId = isPlatformManager(req.auth) ? req.body?.org_id : req.auth.orgId;
+
+    if (!orgId) return res.status(400).json({ error: "Choose an organization for the invite" });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim())) {
+      return res.status(400).json({ error: "Enter a valid email address" });
+    }
+
+    const { data: org, error } = await db
+      .from("organizations")
+      .select("id, name, type, status")
+      .eq("id", orgId)
+      .maybeSingle();
+    if (error) return res.status(500).json({ error: error.message });
+    if (!org) return res.status(404).json({ error: "Organization not found" });
+    if (org.status !== "active") {
+      return res.status(400).json({ error: "This organization is suspended" });
+    }
+    if (!isValidOrgRole(org.type, role)) {
+      return res.status(400).json({ error: `The ${role} role is not valid for a ${org.type} organization` });
+    }
+
+    const { code, payload } = signInvite({ email, role, org });
+    res.status(201).json({
+      code,
+      email: String(email).trim().toLowerCase(),
+      role,
+      org: { id: org.id, name: org.name, type: org.type },
+      expires_at: new Date(payload.exp * 1000).toISOString(),
+      signup_path: `/signup?code=${encodeURIComponent(code)}`,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/users/:id — change role and/or suspend/reactivate
+router.patch("/:id", async (req, res) => {
+  try {
+    const { data, error } = await db.auth.admin.getUserById(req.params.id);
+    if (error || !data?.user) return res.status(404).json({ error: "User not found" });
+    const target = data.user;
+    const meta = target.app_metadata || {};
+    const targetRole = meta.role || (Array.isArray(meta.roles) ? meta.roles[0] : null) || "operator";
+
+    if (target.id === req.auth.user.id) {
+      return res.status(400).json({ error: "You cannot change your own access" });
+    }
+    if (PROTECTED_ROLES.includes(targetRole)) {
+      return res.status(403).json({
+        error:
+          targetRole === "super_admin"
+            ? "Platform owner accounts are provisioned outside this module"
+            : "Legacy operator accounts are provisioned outside this module",
+      });
+    }
+    if (targetRole === "admin" && req.auth.role !== "super_admin") {
+      return res.status(403).json({ error: "Only the platform owner can modify platform administrators" });
+    }
+    if (!isPlatformManager(req.auth)) {
+      if (!req.auth.orgId || meta.org_id !== req.auth.orgId) {
+        return res.status(403).json({ error: "You can only manage users in your organization" });
+      }
+      if (!["vendor", "isp", "org_admin"].includes(targetRole)) {
+        return res.status(403).json({ error: "You cannot modify this account" });
+      }
+    }
+
+    const updates = {};
+    let changed = false;
+
+    if (req.body?.active !== undefined && typeof req.body.active !== "boolean") {
+      return res.status(400).json({ error: "The active flag must be a boolean" });
+    }
+    if (req.body?.approve !== undefined && typeof req.body.approve !== "boolean") {
+      return res.status(400).json({ error: "The approve flag must be a boolean" });
+    }
+
+    if (req.body?.approve === true) {
+      if (req.auth.role !== "super_admin") {
+        return res.status(403).json({ error: "Only the platform owner can approve new accounts" });
+      }
+      updates.app_metadata = { ...meta, approval_status: "approved" };
+      changed = true;
+    }
+
+    if (req.body?.role !== undefined && req.body.role !== targetRole) {
+      if (!isValidOrgRole(meta.org_type, req.body.role)) {
+        return res.status(400).json({ error: `The ${req.body.role} role is not valid for this organization` });
+      }
+      updates.app_metadata = { ...(updates.app_metadata || meta), role: req.body.role };
+      changed = true;
+    }
+
+    if (req.body?.active !== undefined) {
+      updates.ban_duration = req.body.active ? "none" : BAN_DURATION;
+      changed = true;
+    }
+
+    if (!changed) return res.status(400).json({ error: "No changes provided" });
+
+    const { data: updated, error: updateError } = await db.auth.admin.updateUserById(target.id, updates);
+    if (updateError) return res.status(400).json({ error: updateError.message });
+
+    res.json(serialize(updated.user));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;

@@ -7,6 +7,7 @@
  * recurrence patterns and evidence. Scope is always the caller's site list.
  */
 const db = require("../db");
+const { assessFlood } = require("../lib/flood");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_MS = 60 * 1000;
@@ -26,6 +27,8 @@ const PATTERN_ALERT_TYPES = new Set([
   "fire_smoke",
   "smoke",
   "maintenance_due",
+  "flooding",
+  "flood_watch",
 ]);
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 const POWER_LABELS = { 1: "grid", 2: "solar", 3: "generator" };
@@ -40,6 +43,8 @@ const ALERT_LABELS = {
   fire_smoke: "Smoke detected",
   smoke: "Smoke detected",
   maintenance_due: "Maintenance due",
+  flooding: "Flooding",
+  flood_watch: "Flood risk",
 };
 
 const datasetCache = new Map();
@@ -287,6 +292,7 @@ function dominantHeadline(site, factors, diesel) {
       : `Fuel headroom running down at ${site.id}`,
     generator_service: `Generator service window reached at ${site.id}`,
     thermal: `Heat and smoke risk at ${site.id}`,
+    flood: `Flood risk at ${site.id}`,
     security: `Security event detected at ${site.id}`,
     equipment_fault: `Repeated equipment faults at ${site.id}`,
     availability: `${site.id} is ${site.status}`,
@@ -328,6 +334,14 @@ function analyseSite(telemetry, activeAlerts, historyAlerts) {
   const doorOpen = value("environment", "door_open");
   const faultNow = value("environment", "equipment_fault");
   const faultHits = telemetry.faultSeries.filter((row) => num(row.value) === 1).length;
+  const waterLevel = value("environment", "water_level");
+  const rainfall = value("environment", "rainfall");
+  const waterNow = waterLevel === undefined ? null : num(waterLevel);
+  const rainNow = rainfall === undefined ? null : num(rainfall);
+  const flood =
+    waterNow !== null || rainNow !== null
+      ? assessFlood({ waterLevel: waterNow ?? 0, rainfall: rainNow ?? 0 })
+      : null;
 
   const readingAge = (category, metric) => {
     const row = latest[`${category}:${metric}`];
@@ -539,6 +553,25 @@ function analyseSite(telemetry, activeAlerts, historyAlerts) {
     "Open a fault ticket for the affected equipment and inspect the controller logs on site."
   );
 
+  if (flood) {
+    const floodLive = isLive("environment", "water_level") || isLive("environment", "rainfall");
+    const basePoints = { critical: 24, warning: 16, watch: 7, normal: 0 }[flood.level] || 0;
+    const parts = [];
+    if (waterNow !== null) parts.push(`water level ${round(waterNow)} cm`);
+    if (rainNow !== null) parts.push(`rainfall ${round(rainNow)} mm/h`);
+    add(
+      "flood",
+      "Flood risk",
+      floodLive ? basePoints : Math.round(basePoints * 0.5),
+      `${parts.join("; ")} — flood risk ${flood.level}${floodLive ? "" : ", stale reading"}`,
+      flood.level === "critical"
+        ? "Flooding threatens power and backhaul: dispatch mitigation, raise equipment where possible and prepare generator failover."
+        : flood.level === "warning"
+          ? "Rising water is approaching equipment level; stage pumps and sandbags and protect the power cabinet and transmission links."
+          : "Track rainfall and water level; clear site drainage before the next storm."
+    );
+  }
+
   if (telemetry.freshnessMin !== null && telemetry.freshnessMin > 60) {
     add(
       "telemetry",
@@ -578,6 +611,9 @@ function analyseSite(telemetry, activeAlerts, historyAlerts) {
       temperature_c: tempNow !== null ? round(tempNow) : null,
       humidity_pct: humidity === undefined ? null : round(num(humidity)),
       smoke_ppm: smokeNow !== null ? round(smokeNow) : null,
+      water_level_cm: waterNow !== null ? round(waterNow) : null,
+      rainfall_mm_h: rainNow !== null ? round(rainNow) : null,
+      flood_risk: flood?.level || null,
       active_alerts: activeAlerts.length,
       latest_reading_age_min: telemetry.freshnessMin,
     },
@@ -904,6 +940,8 @@ function describeSnapshot(risk, telemetry) {
   if (risk.observed.temperature_c !== null) parts.push(`temp ${risk.observed.temperature_c}°C`);
   if (risk.observed.humidity_pct !== null) parts.push(`humidity ${risk.observed.humidity_pct}%`);
   if (risk.observed.smoke_ppm !== null) parts.push(`smoke ${risk.observed.smoke_ppm} ppm`);
+  if (risk.observed.water_level_cm !== null) parts.push(`water ${risk.observed.water_level_cm} cm`);
+  if (risk.observed.rainfall_mm_h !== null) parts.push(`rain ${risk.observed.rainfall_mm_h} mm/h`);
 
   const door = get("environment", "door_open");
   if (door) parts.push(`door ${num(door.value) === 1 ? "open" : "closed"}`);

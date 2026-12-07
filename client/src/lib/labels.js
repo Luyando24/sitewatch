@@ -7,6 +7,8 @@ const ALERT_LABELS = {
   power_outage: "Power outage",
   smoke: "Smoke detected",
   fire_smoke: "Smoke detected",
+  flooding: "Flooding",
+  flood_watch: "Flood risk",
 };
 
 export function alertLabel(type = "") {

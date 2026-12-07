@@ -45,8 +45,8 @@ The **Intelligence** page answers operational questions from the same live data 
 ```
 EXA_API_KEY=...          # reuses the HELSB CRM key
 GROQ_API_KEY=...         # reuses the HELSB CRM key
-ASSISTANT_AI_MODEL=openai/gpt-oss-120b
-ASSISTANT_AI_MODEL_FALLBACK=openai/gpt-oss-20b
+ASSISTANT_AI_MODEL=qwen/qwen3.8-27b
+ASSISTANT_AI_MODEL_FALLBACK=allam-2-7b
 ```
 
 Both keys are server-side only. When they are missing or a provider is down, `/api/assistant` returns a rule-based summary built from the same telemetry, so the page keeps working. The assistant is read-only: it cannot change configuration or restart devices.

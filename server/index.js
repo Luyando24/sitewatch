@@ -27,6 +27,8 @@ app.use("/api/readings", require("./routes/readings"));
 app.use("/api/alerts", require("./routes/alerts"));
 app.use("/api/tenants", require("./routes/tenants"));
 app.use("/api/orgs", require("./routes/orgs"));
+app.use("/api/users", require("./routes/users"));
+app.use("/api/signup", require("./routes/signup"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/assistant", require("./routes/assistant"));
 app.use("/api/admin", require("./routes/admin"));
@@ -45,7 +47,7 @@ io.on("connection", async (socket) => {
   if (token) {
     try {
       const auth = await authenticateToken(token);
-      if (auth) {
+      if (auth && auth.approvalStatus !== "pending") {
         if (auth.siteIds === null) socket.join("scope:all");
         else auth.siteIds.forEach((id) => socket.join(`site:${id}`));
       }

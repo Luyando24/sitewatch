@@ -150,11 +150,13 @@ export default function SiteDetail() {
       )}
 
       {/* Metric tiles */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <MetricTile label="Power source" value={powerLabel} unit="" />
         <MetricTile label="Grid voltage" value={(live["power:grid_voltage"] || 0).toFixed(0)} unit="V" status={live["power:grid_voltage"] < 210 ? "warn" : ""} />
         <MetricTile label="Temperature" value={(live["environment:temperature"] || 0).toFixed(1)} unit="°C" status={(live["environment:temperature"] || 0) > 45 ? "danger" : (live["environment:temperature"] || 0) > 40 ? "warn" : ""} />
         <MetricTile label="Humidity" value={(live["environment:humidity"] || 0).toFixed(0)} unit="%" />
+        <MetricTile label="Water level" value={(live["environment:water_level"] || 0).toFixed(1)} unit="cm" status={(live["environment:water_level"] || 0) >= 30 ? "danger" : (live["environment:water_level"] || 0) >= 15 ? "warn" : ""} />
+        <MetricTile label="Rainfall" value={(live["environment:rainfall"] || 0).toFixed(1)} unit="mm/h" status={(live["environment:rainfall"] || 0) >= 40 ? "danger" : (live["environment:rainfall"] || 0) >= 20 ? "warn" : ""} />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -4,7 +4,8 @@ import { useAuth } from "../context/AuthContext";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 export default function Commercial() {
-  const { isIsp, isVendor } = useAuth();
+  const { user, isIsp, isVendor } = useAuth();
+  const hideVendorRevenue = user?.role === "admin";
   const [utilization, setUtilization] = useState([]);
   const [tenants, setTenants] = useState([]);
   const [revenue, setRevenue] = useState([]);
@@ -63,7 +64,9 @@ export default function Commercial() {
         <div className="card p-5">
           <p className="kpi-label">{isIsp ? "Monthly spend" : "Monthly revenue"}</p>
           <p className="kpi-value">ZMW {(totalRevenue / 1000).toFixed(0)}K</p>
-          <p className="text-xs text-slate-500 mt-1">Contracted</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {hideVendorRevenue ? "Platform-owned towers" : "Contracted"}
+          </p>
         </div>
         <div className="card p-5">
           <p className="kpi-label">Expansion opportunities</p>
@@ -177,7 +180,9 @@ export default function Commercial() {
                     <td className="font-medium text-slate-800">{t.tenant_name}</td>
                     <td className="font-mono text-xs text-slate-500">{t.site_id}</td>
                     <td className="text-xs text-slate-500">{t.equipment_type}</td>
-                    <td className="text-xs font-mono tabular-nums text-slate-700">ZMW {(t.monthly_revenue / 1000).toFixed(0)}K</td>
+                    <td className="text-xs font-mono tabular-nums text-slate-700">
+                      {t.monthly_revenue == null ? "—" : `ZMW ${(t.monthly_revenue / 1000).toFixed(0)}K`}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,6 +1,6 @@
 const express = require("express");
 const db = require("../db");
-const { requireAuth } = require("../auth");
+const { requireAuth, hidesVendorRevenue, vendorOwnedSiteIds } = require("../auth");
 const router = express.Router();
 
 // Sites the caller may see (null siteIds = all). Returns rows for `cols`.
@@ -132,6 +132,13 @@ router.get("/executive", requireAuth, async (req, res) => {
     const { data: alerts } = await alertsQuery;
     const { data: tenants } = await tenantsQuery;
 
+    // Vendor-owned tower revenue is excluded for the platform administrator.
+    let revenueTenants = tenants || [];
+    if (hidesVendorRevenue(auth)) {
+      const hiddenSites = new Set(await vendorOwnedSiteIds());
+      revenueTenants = revenueTenants.filter((t) => !hiddenSites.has(t.site_id));
+    }
+
     const targetMap = {};
     (targets || []).forEach((t) => (targetMap[t.site_id] = t.target_uptime_pct));
 
@@ -139,7 +146,7 @@ router.get("/executive", requireAuth, async (req, res) => {
     const downCount = (sites || []).filter((s) => s.status === "down").length;
     const degradedCount = (sites || []).filter((s) => s.status === "degraded").length;
 
-    const totalRevenue = (tenants || []).reduce((sum, t) => sum + (t.monthly_revenue || 0), 0);
+    const totalRevenue = revenueTenants.reduce((sum, t) => sum + (t.monthly_revenue || 0), 0);
     const criticalAlerts = (alerts || []).filter((a) => a.severity === "critical").length;
 
     res.json({

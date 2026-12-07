@@ -2,12 +2,23 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import { tidyMessage } from "../lib/labels";
+import { assessFlood, floodTrend, FLOOD_META, FLOOD_IMPACT } from "../lib/flood";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 
 const SITES = ["LSK-001", "LSK-002", "LSK-003", "LSK-004", "LSK-005"];
+
+const ENV_ALERT_TYPES = new Set([
+  "high_temperature",
+  "fire_smoke",
+  "equipment_fault",
+  "flooding",
+  "flood_watch",
+]);
+
+const TREND_LABEL = { rising: "Rising", falling: "Falling", steady: "Steady" };
 
 function SensorStatus({ label, value, active, icon }) {
   return (
@@ -27,6 +38,7 @@ export default function Environment() {
   const [selectedSite, setSelectedSite] = useState("LSK-001");
   const [tempData, setTempData] = useState([]);
   const [humData, setHumData] = useState([]);
+  const [waterData, setWaterData] = useState([]);
   const [liveMetrics, setLiveMetrics] = useState({});
   const [envAlerts, setEnvAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -35,11 +47,12 @@ export default function Environment() {
   const load = async () => {
     setLoading(true);
     try {
-      const [tempR, humR, latest, alerts] = await Promise.all([
+      const [tempR, humR, waterR, latest, alerts] = await Promise.all([
         api.getReadings({ site_id: selectedSite, category: "environment", metric: "temperature", limit: 50 }),
         api.getReadings({ site_id: selectedSite, category: "environment", metric: "humidity", limit: 50 }),
+        api.getReadings({ site_id: selectedSite, category: "environment", metric: "water_level", limit: 50 }),
         api.getLatest(selectedSite),
-        api.getAlerts({ type: "high_temperature", limit: 10 }),
+        api.getAlerts({ limit: 40 }),
       ]);
 
       setTempData([...tempR].reverse().map((r) => ({
@@ -50,11 +63,15 @@ export default function Environment() {
         time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
         hum: +r.value.toFixed(0),
       })));
+      setWaterData([...waterR].reverse().map((r) => ({
+        time: new Date(r.timestamp).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+        water: +r.value.toFixed(1),
+      })));
 
       const lm = {};
       latest.forEach((r) => { lm[`${r.category}:${r.metric}`] = r.value; });
       setLiveMetrics(lm);
-      setEnvAlerts(alerts);
+      setEnvAlerts((alerts || []).filter((a) => ENV_ALERT_TYPES.has(a.type)));
     } catch (err) {
       console.error(err);
     } finally {
@@ -75,6 +92,10 @@ export default function Environment() {
         const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
         setHumData((prev) => [...prev.slice(-49), { time, hum: +value.toFixed(0) }]);
       }
+      if (category === "environment" && metric === "water_level") {
+        const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        setWaterData((prev) => [...prev.slice(-49), { time, water: +value.toFixed(1) }]);
+      }
     });
   }, [selectedSite]);
 
@@ -84,13 +105,20 @@ export default function Environment() {
   const doorOpen = !!liveMetrics["environment:door_open"];
   const motion = !!liveMetrics["environment:motion"];
   const fault = !!liveMetrics["environment:equipment_fault"];
+  const rainfall = liveMetrics["environment:rainfall"] || 0;
+  const waterLevel = liveMetrics["environment:water_level"] || 0;
+  const flood = assessFlood({ waterLevel, rainfall });
+  const floodMeta = FLOOD_META[flood.level];
+  const trend = floodTrend(waterData.map((d) => d.water));
+  const hasFloodFeed =
+    liveMetrics["environment:water_level"] !== undefined || liveMetrics["environment:rainfall"] !== undefined;
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="page-title">Environment</h1>
-          <p className="page-sub">Temperature, humidity, smoke, door and motion sensors</p>
+          <p className="page-sub">Temperature, humidity, smoke, rainfall and flood risk</p>
         </div>
         <select
           value={selectedSite}
@@ -159,6 +187,48 @@ export default function Environment() {
         />
       </div>
 
+      {/* Flood risk — water level and rainfall, framed by connectivity impact */}
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Flood risk</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Water level and rainfall at {selectedSite}</p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+            <span className={`status-lamp ${floodMeta.lamp}`} />
+            <span className={floodMeta.text}>{floodMeta.label}</span>
+            <span className="font-mono tabular-nums text-slate-400">{flood.score}/100</span>
+          </span>
+        </div>
+        <div className="card-body grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div>
+            <p className="text-xs font-medium text-slate-500">Water level</p>
+            <p className={`text-2xl font-medium mt-1 tabular-nums ${floodMeta.value}`}>
+              {waterLevel.toFixed(1)}
+              <span className="text-sm font-normal text-slate-500"> cm</span>
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">{TREND_LABEL[trend]} over the last readings</p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-slate-500">Rainfall</p>
+            <p className={`text-2xl font-medium mt-1 tabular-nums ${rainfall >= 20 ? "text-amber-700" : "text-slate-900"}`}>
+              {rainfall.toFixed(1)}
+              <span className="text-sm font-normal text-slate-500"> mm/h</span>
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {rainfall >= 40 ? "Torrential" : rainfall >= 20 ? "Heavy" : rainfall >= 5 ? "Moderate" : "Light or none"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-slate-500">Connectivity impact</p>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed">{FLOOD_IMPACT[flood.level]}</p>
+          </div>
+        </div>
+        {!hasFloodFeed && (
+          <p className="px-5 pb-4 text-xs text-slate-400">No flood sensors are reporting at this site yet.</p>
+        )}
+      </div>
+
       {/* Equipment fault banner */}
       {fault && (
         <div className="card p-4 flex items-center gap-3">
@@ -209,6 +279,29 @@ export default function Environment() {
           </div>
         </div>
       </div>
+
+      {waterData.length > 0 && (
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">Water level around the site</h3>
+            <span className="text-xs text-slate-500 flex items-center gap-1.5"><span className="live-dot" /> Live</span>
+          </div>
+          <div className="card-body">
+            <ResponsiveContainer width="100%" height={170}>
+              <AreaChart data={waterData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <XAxis dataKey="time" tick={{ fontSize: 9, fill: "#94a3b8" }} />
+                <YAxis domain={[0, 60]} tick={{ fontSize: 9, fill: "#94a3b8" }} unit="cm" />
+                <Tooltip formatter={(v) => [`${v} cm`, "Water level"]} />
+                <ReferenceLine y={30} stroke="#ef4444" strokeDasharray="4 4" label={{ value: "Critical 30 cm", fill: "#b91c1c", fontSize: 9 }} />
+                <ReferenceLine y={15} stroke="#f97316" strokeDasharray="4 4" label={{ value: "Warning 15 cm", fill: "#c2410c", fontSize: 9 }} />
+                <ReferenceLine y={5} stroke="#eab308" strokeDasharray="4 4" label={{ value: "Watch 5 cm", fill: "#a16207", fontSize: 9 }} />
+                <Area type="monotone" dataKey="water" stroke="#475569" fill="#e2e8f0" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
 
       {/* Environmental alert feed */}
       <div className="card">

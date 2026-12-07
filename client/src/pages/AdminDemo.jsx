@@ -56,6 +56,17 @@ const SCENARIOS = [
     desc: "Sets temp to 52°C + smoke alert",
   },
   {
+    key: "flood",
+    label: "Flood event",
+    icon: (
+      <svg className="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 15a4 4 0 004 4h10a4 4 0 100-8 5 5 0 00-9.6-2A4 4 0 003 15z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M8 19v2m4-2v2m4-2v2" />
+      </svg>
+    ),
+    desc: "Sets 32 cm water level + torrential rain",
+  },
+  {
     key: "intrusion",
     label: "Security intrusion",
     icon: (
@@ -84,6 +95,8 @@ const METRICS = [
   { category: "fuel",        metric: "generator_runtime", label: "Generator runtime (h)" },
   { category: "environment", metric: "temperature",       label: "Temperature (°C)" },
   { category: "environment", metric: "humidity",          label: "Humidity (%)" },
+  { category: "environment", metric: "rainfall",          label: "Rainfall (mm/h)" },
+  { category: "environment", metric: "water_level",       label: "Water level (cm)" },
   { category: "environment", metric: "smoke",             label: "Smoke level (ppm)" },
   { category: "environment", metric: "door_open",         label: "Door open (0 closed, 1 open)" },
   { category: "security",    metric: "intrusion",         label: "Intrusion (0 clear, 1 detected)" },

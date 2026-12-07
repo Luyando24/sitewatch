@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabase";
 const AuthContext = createContext(null);
 
 const ADMIN_ROLES = ["admin", "super_admin"];
-const ASSISTANT_ROLES = ["admin", "super_admin", "vendor", "isp"];
+const ASSISTANT_ROLES = ["admin", "super_admin", "vendor", "isp", "org_admin"];
 
 function roleFromUser(suUser) {
   const meta = suUser?.app_metadata || {};
@@ -25,6 +25,7 @@ function mapSession(session) {
     orgId: meta.org_id || meta.orgId || null,
     orgName: meta.org_name || null,
     orgType: meta.org_type || null,
+    approvalStatus: meta.approval_status || "approved",
     token: session.access_token,
   };
 }
@@ -34,6 +35,7 @@ const ROLE_LABELS = {
   admin: "Administrator",
   vendor: "Tower Operator",
   isp: "ISP Operator",
+  org_admin: "Organization Admin",
   operator: "Operator",
 };
 
@@ -87,6 +89,12 @@ export function AuthProvider({ children }) {
     if (error) throw new Error(error.message);
 
     const mapped = mapSession(data.session);
+    if (mapped?.approvalStatus === "pending") {
+      await supabase.auth.signOut();
+      persist(null);
+      throw new Error("Your account is awaiting approval by the platform owner.");
+    }
+
     persist(mapped);
     return mapped;
   };
@@ -99,6 +107,7 @@ export function AuthProvider({ children }) {
   const isAdmin = ADMIN_ROLES.includes(user?.role);
   const isVendor = user?.role === "vendor";
   const isIsp = user?.role === "isp";
+  const isOrgAdmin = user?.role === "org_admin";
 
   return (
     <AuthContext.Provider
@@ -111,6 +120,8 @@ export function AuthProvider({ children }) {
         isSuperAdmin: user?.role === "super_admin",
         isVendor,
         isIsp,
+        isOrgAdmin,
+        canManageUsers: isAdmin || isOrgAdmin,
         isAssistant: ASSISTANT_ROLES.includes(user?.role),
         roleLabel: ROLE_LABELS[user?.role] || "Operator",
         orgName: user?.orgName || null,

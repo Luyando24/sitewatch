@@ -4,6 +4,7 @@ import Layout from "./components/Layout";
 import OfflineBanner from "./components/OfflineBanner";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
+import Signup from "./pages/Signup";
 import Dashboard from "./pages/Dashboard";
 import Sites from "./pages/Sites";
 import SiteDetail from "./pages/SiteDetail";
@@ -17,17 +18,48 @@ import Assistant from "./pages/Assistant";
 import AdminDemo from "./pages/AdminDemo";
 import ControlCenter from "./pages/ControlCenter";
 import Organizations from "./pages/Organizations";
+import Users from "./pages/Users";
+
+function PendingApproval() {
+  const { user, logout } = useAuth();
+  return (
+    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm">
+        <div className="text-center mb-8">
+          <img
+            src="/photos/sitewatch360-logo-thick.svg"
+            alt="SiteWatch 360 Logo"
+            className="w-12 h-12 mx-auto mb-6"
+          />
+          <h1 className="text-xl font-bold text-gray-900">Account awaiting approval</h1>
+          <p className="text-sm text-gray-500 mt-2">
+            {user?.email} has been created. A platform owner must approve it before you can access the
+            dashboard.
+          </p>
+        </div>
+        <div className="card p-6">
+          <button onClick={logout} className="w-full btn-secondary py-2.5 justify-center font-bold">
+            Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="h-screen flex items-center justify-center"><span className="text-gray-400 text-sm">Loading...</span></div>;
-  return user ? children : <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.approvalStatus === "pending") return <PendingApproval />;
+  return children;
 }
 
 function AdminRoute({ children }) {
   const { user, loading, isAdmin } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.approvalStatus === "pending") return <Navigate to="/dashboard" replace />;
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
   return children;
 }
@@ -36,7 +68,17 @@ function AssistantRoute({ children }) {
   const { user, loading, isAssistant } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.approvalStatus === "pending") return <Navigate to="/dashboard" replace />;
   if (!isAssistant) return <Navigate to="/dashboard" replace />;
+  return children;
+}
+
+function UserManagerRoute({ children }) {
+  const { user, loading, canManageUsers } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.approvalStatus === "pending") return <Navigate to="/dashboard" replace />;
+  if (!canManageUsers) return <Navigate to="/dashboard" replace />;
   return children;
 }
 
@@ -49,6 +91,7 @@ export default function App() {
           {/* Public */}
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
 
           {/* Standalone app window (opens in its own tab) */}
           <Route
@@ -67,6 +110,7 @@ export default function App() {
             <Route path="environment" element={<Environment />} />
             <Route path="commercial" element={<Commercial />} />
             <Route path="reports" element={<Reports />} />
+            <Route path="users" element={<UserManagerRoute><Users /></UserManagerRoute>} />
             <Route path="orgs" element={<AdminRoute><Organizations /></AdminRoute>} />
             <Route path="control-center" element={<AdminRoute><ControlCenter /></AdminRoute>} />
             <Route path="admin" element={<AdminRoute><AdminDemo /></AdminRoute>} />

@@ -91,6 +91,8 @@ async function seed() {
       { site_id: "LSK-001", category: "fuel", metric: "diesel_level", value: rand(72, 78), unit: "%", timestamp: ts(i) },
       { site_id: "LSK-001", category: "environment", metric: "temperature", value: rand(24, 28), unit: "°C", timestamp: ts(i) },
       { site_id: "LSK-001", category: "environment", metric: "humidity", value: rand(50, 65), unit: "%", timestamp: ts(i) },
+      { site_id: "LSK-001", category: "environment", metric: "rainfall", value: rand(0, 2), unit: "mm/h", timestamp: ts(i) },
+      { site_id: "LSK-001", category: "environment", metric: "water_level", value: rand(0, 1), unit: "cm", timestamp: ts(i) },
       { site_id: "LSK-001", category: "environment", metric: "door_open", value: 0, unit: "bool", timestamp: ts(i) },
       { site_id: "LSK-001", category: "environment", metric: "motion", value: 0, unit: "bool", timestamp: ts(i) },
       { site_id: "LSK-001", category: "fuel", metric: "generator_runtime", value: rand(45, 47), unit: "h", timestamp: ts(i) },
@@ -112,6 +114,8 @@ async function seed() {
       { site_id: "LSK-002", category: "fuel", metric: "diesel_level", value: +level.toFixed(1), unit: "%", timestamp: ts(i) },
       { site_id: "LSK-002", category: "fuel", metric: "generator_runtime", value: +((40 - i) / 60).toFixed(2), unit: "h", timestamp: ts(i) },
       { site_id: "LSK-002", category: "environment", metric: "temperature", value: rand(28, 33), unit: "°C", timestamp: ts(i) },
+      { site_id: "LSK-002", category: "environment", metric: "rainfall", value: i > 20 ? rand(2, 6) : rand(24, 34), unit: "mm/h", timestamp: ts(i) },
+      { site_id: "LSK-002", category: "environment", metric: "water_level", value: +(i > 20 ? rand(0, 2) : Math.min(9, (20 - i) * 0.5)).toFixed(1), unit: "cm", timestamp: ts(i) },
     );
   }
 
@@ -132,6 +136,8 @@ async function seed() {
       { site_id: "LSK-003", category: "power", metric: "power_source", value: 1, unit: "enum", timestamp: ts(i) },
       { site_id: "LSK-003", category: "fuel", metric: "diesel_level", value: rand(56, 60), unit: "%", timestamp: ts(i) },
       { site_id: "LSK-003", category: "environment", metric: "temperature", value: rand(26, 30), unit: "°C", timestamp: ts(i) },
+      { site_id: "LSK-003", category: "environment", metric: "rainfall", value: rand(0, 2), unit: "mm/h", timestamp: ts(i) },
+      { site_id: "LSK-003", category: "environment", metric: "water_level", value: rand(0, 1), unit: "cm", timestamp: ts(i) },
     );
   }
 
@@ -142,6 +148,8 @@ async function seed() {
       { site_id: "LSK-004", category: "power", metric: "power_source", value: 1, unit: "enum", timestamp: ts(i) },
       { site_id: "LSK-004", category: "environment", metric: "temperature", value: temp, unit: "°C", timestamp: ts(i) },
       { site_id: "LSK-004", category: "environment", metric: "humidity", value: rand(55, 75), unit: "%", timestamp: ts(i) },
+      { site_id: "LSK-004", category: "environment", metric: "rainfall", value: rand(0, 2), unit: "mm/h", timestamp: ts(i) },
+      { site_id: "LSK-004", category: "environment", metric: "water_level", value: rand(0, 1), unit: "cm", timestamp: ts(i) },
       { site_id: "LSK-004", category: "environment", metric: "smoke", value: temp > 45 ? rand(55, 80) : rand(0, 5), unit: "ppm", timestamp: ts(i) },
       { site_id: "LSK-004", category: "fuel", metric: "diesel_level", value: rand(60, 65), unit: "%", timestamp: ts(i) },
     );
@@ -162,6 +170,8 @@ async function seed() {
       { site_id: "LSK-005", category: "fuel", metric: "diesel_level", value: +level.toFixed(1), unit: "%", timestamp: ts(i) },
       { site_id: "LSK-005", category: "fuel", metric: "generator_runtime", value: +((50 - i) / 60).toFixed(2), unit: "h", timestamp: ts(i) },
       { site_id: "LSK-005", category: "environment", metric: "temperature", value: rand(29, 35), unit: "°C", timestamp: ts(i) },
+      { site_id: "LSK-005", category: "environment", metric: "rainfall", value: rand(0, 2), unit: "mm/h", timestamp: ts(i) },
+      { site_id: "LSK-005", category: "environment", metric: "water_level", value: rand(0, 1), unit: "cm", timestamp: ts(i) },
     );
   }
 
@@ -179,6 +189,11 @@ async function seed() {
       site_id: "LSK-002", type: "grid_outage", severity: "high",
       message: "Grid power lost — running on generator (failover active)",
       triggered_at: ts(40),
+    },
+    {
+      site_id: "LSK-002", type: "flood_watch", severity: "medium",
+      message: "Heavy rainfall 28 mm/h — flood risk rising around the site",
+      triggered_at: ts(18),
     },
     {
       site_id: "LSK-003", type: "fuel_theft", severity: "critical",

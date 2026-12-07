@@ -28,6 +28,12 @@ async function requireAdmin(req, res, next) {
     if (!ADMIN_ROLES.includes(role)) {
       return res.status(403).json({ error: "Admin privileges required" });
     }
+    if ((meta.approval_status || "approved") === "pending") {
+      return res.status(403).json({
+        error: "Your account is awaiting approval by the platform owner",
+        code: "pending_approval",
+      });
+    }
 
     req.authUser = data.user;
     next();
@@ -110,6 +116,10 @@ router.post("/scenario", async (req, res) => {
       high_temp: [
         { category: "environment", metric: "temperature", value: 52 },
         { category: "environment", metric: "smoke", value: 65 },
+      ],
+      flood: [
+        { category: "environment", metric: "rainfall", value: 68 },
+        { category: "environment", metric: "water_level", value: 32 },
       ],
       intrusion: [
         { category: "security", metric: "intrusion", value: 1 },

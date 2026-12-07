@@ -3,6 +3,7 @@ const db = require("../db");
 const { checkThresholds } = require("../alerts");
 const { requireAuth, canAccessSite } = require("../auth");
 const { emitToSite } = require("../broadcast");
+const { assessFlood, trendFrom } = require("../lib/flood");
 const router = express.Router();
 
 // Memory store for previous diesel levels to detect theft anomalies
@@ -61,6 +62,71 @@ router.get("/latest", requireAuth, async (req, res) => {
     });
 
     res.json(Object.values(latest));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/readings/flood-risk — current flood assessment per accessible site
+router.get("/flood-risk", requireAuth, async (req, res) => {
+  try {
+    const siteIds = req.auth.siteIds;
+    if (siteIds !== null && siteIds.length === 0) return res.json([]);
+
+    let siteQuery = db.from("sites").select("id, name").order("id");
+    if (siteIds !== null) siteQuery = siteQuery.in("id", siteIds);
+    const { data: sites, error: sitesError } = await siteQuery;
+    if (sitesError) return res.status(500).json({ error: sitesError.message });
+    if (!sites?.length) return res.json([]);
+
+    const { data, error } = await db
+      .from("readings")
+      .select("site_id, metric, value, timestamp")
+      .eq("category", "environment")
+      .in("metric", ["rainfall", "water_level"])
+      .in("site_id", sites.map((s) => s.id))
+      .order("timestamp", { ascending: false })
+      .limit(sites.length * 60);
+
+    if (error) return res.status(500).json({ error: error.message });
+
+    const series = new Map(); // `${site}|${metric}` → newest-first rows
+    (data || []).forEach((row) => {
+      const key = `${row.site_id}|${row.metric}`;
+      const list = series.get(key) || [];
+      if (list.length < 12) list.push(row);
+      series.set(key, list);
+    });
+
+    const now = Date.now();
+    const rows = sites.map((site) => {
+      const rain = series.get(`${site.id}|rainfall`) || [];
+      const water = series.get(`${site.id}|water_level`) || [];
+      const latestWater = water[0];
+      const latestRain = rain[0];
+      const waterLevel = latestWater ? Number(latestWater.value) : null;
+      const rainfall = latestRain ? Number(latestRain.value) : null;
+      const { level, score } = assessFlood({ waterLevel, rainfall });
+
+      const reportedAt =
+        [latestWater?.timestamp, latestRain?.timestamp].filter(Boolean).sort().pop() || null;
+      const ageMinutes = reportedAt ? Math.round((now - new Date(reportedAt).getTime()) / 60000) : null;
+
+      return {
+        site_id: site.id,
+        name: site.name,
+        water_level: waterLevel,
+        rainfall,
+        level,
+        score,
+        trend: trendFrom(water.slice(0, 10).reverse().map((r) => Number(r.value))),
+        reported_at: reportedAt,
+        stale: ageMinutes === null || ageMinutes > 15,
+      };
+    });
+
+    rows.sort((a, b) => b.score - a.score || a.site_id.localeCompare(b.site_id));
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

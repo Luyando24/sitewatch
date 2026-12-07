@@ -11,12 +11,14 @@ const round1 = (v) => Math.round(Number(v) * 10) / 10;
 // Track recently fired alerts to avoid flooding
 const recentAlerts = new Map(); // key: `${siteId}:${type}` → last timestamp
 
+// Flood alerts dedupe per severity so a rising water level can escalate
+// (watch → warning → critical) without waiting out a single cooldown.
+const FLOOD_TYPES = new Set(["flooding", "flood_watch"]);
+
 async function checkThresholds(io, siteId, category, metric, value) {
-  const key = `${siteId}:${category}:${metric}`;
+  const baseKey = `${siteId}:${category}:${metric}`;
   const now = Date.now();
   const cooldown = 5 * 60 * 1000; // 5-minute cooldown per alert type
-
-  if (recentAlerts.has(key) && now - recentAlerts.get(key) < cooldown) return;
 
   let alert = null;
 
@@ -77,6 +79,38 @@ async function checkThresholds(io, siteId, category, metric, value) {
     };
   }
 
+  // Flooding: standing water is the direct hazard, rainfall is the lead signal.
+  if (category === "environment" && metric === "water_level") {
+    if (value >= 30) {
+      alert = {
+        site_id: siteId, type: "flooding", severity: "critical",
+        message: `Flooding at site — water level ${round1(value)} cm; power cabinets and backhaul at risk`,
+      };
+    } else if (value >= 15) {
+      alert = {
+        site_id: siteId, type: "flooding", severity: "high",
+        message: `Flood water rising — ${round1(value)} cm around site equipment`,
+      };
+    } else if (value >= 5) {
+      alert = {
+        site_id: siteId, type: "flooding", severity: "medium",
+        message: `Flood watch — water level ${round1(value)} cm at site`,
+      };
+    }
+  }
+
+  if (category === "environment" && metric === "rainfall" && value >= 20) {
+    const torrential = value >= 40;
+    alert = {
+      site_id: siteId,
+      type: "flood_watch",
+      severity: torrential ? "high" : "medium",
+      message: torrential
+        ? `Torrential rainfall ${round1(value)} mm/h — flooding likely; backhaul and grid power at risk`
+        : `Heavy rainfall ${round1(value)} mm/h — monitor flood risk around the site`,
+    };
+  }
+
   // ── Security ───────────────────────────────────────────────────────────────
   if (category === "security" && metric === "intrusion" && value === 1) {
     alert = {
@@ -95,6 +129,8 @@ async function checkThresholds(io, siteId, category, metric, value) {
 
   if (!alert) return;
 
+  const key = FLOOD_TYPES.has(alert.type) ? `${baseKey}:${alert.severity}` : baseKey;
+  if (recentAlerts.has(key) && now - recentAlerts.get(key) < cooldown) return;
   recentAlerts.set(key, now);
 
   try {

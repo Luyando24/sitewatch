@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import { alertLabel, tidyMessage } from "../lib/labels";
+import { assessFlood, FLOOD_META } from "../lib/flood";
 import { PieChart, Pie, Cell } from "recharts";
 
 const SEVERITY_COLOR = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#3b82f6" };
@@ -23,21 +24,24 @@ export default function Dashboard() {
   const [sites, setSites] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [predictive, setPredictive] = useState([]);
+  const [floodRisk, setFloodRisk] = useState([]);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
 
   const load = async () => {
     try {
-      const [e, s, a, p] = await Promise.all([
+      const [e, s, a, p, f] = await Promise.all([
         api.getExecutive(),
         api.getSites(),
         api.getAlerts({ active: true, limit: 8 }),
         api.getPredictive(),
+        api.getFloodRisk(),
       ]);
       setExec(e);
       setSites(s);
       setAlerts(a);
       setPredictive(p);
+      setFloodRisk(f || []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -49,6 +53,18 @@ export default function Dashboard() {
     load();
     on("alert", () => load());
     on("site_status", () => load());
+    on("reading", ({ siteId, category, metric, value }) => {
+      if (category !== "environment" || (metric !== "rainfall" && metric !== "water_level")) return;
+      setFloodRisk((prev) =>
+        prev
+          .map((f) => {
+            if (f.site_id !== siteId) return f;
+            const next = { ...f, [metric]: value };
+            return { ...next, ...assessFlood({ waterLevel: next.water_level, rainfall: next.rainfall }) };
+          })
+          .sort((a, b) => b.score - a.score || a.site_id.localeCompare(b.site_id))
+      );
+    });
   }, []);
 
   const acknowledgeAlert = async (id) => {
@@ -63,6 +79,7 @@ export default function Dashboard() {
   const degraded = exec?.sites_degraded || 0;
   const down = exec?.sites_down || 0;
   const critical = exec?.critical_alerts || 0;
+  const floodAtRisk = floodRisk.filter((f) => f.level !== "normal").length;
 
   const statusData = [
     { name: "Up", value: up },
@@ -190,6 +207,47 @@ export default function Dashboard() {
             </table>
           </div>
         </div>
+      </div>
+
+      {/* Flood risk */}
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Flood risk</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {floodRisk.length === 0
+                ? "Water level and rainfall"
+                : floodAtRisk === 0
+                  ? "All sites within flood limits"
+                  : `${floodAtRisk} of ${floodRisk.length} sites at flood risk`}
+            </p>
+          </div>
+          <Link to="/dashboard/environment" className="text-xs text-slate-500 hover:text-slate-900">
+            Environment
+          </Link>
+        </div>
+        {floodRisk.length > 0 && (
+          <div className="divide-y divide-slate-100">
+            {floodRisk.map((f) => {
+              const meta = FLOOD_META[f.level];
+              return (
+                <div key={f.site_id} className="flex items-center gap-3 px-4 py-2.5">
+                  <span className={`status-lamp ${meta.lamp}`} />
+                  <div className="flex-1 min-w-0 flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-xs font-medium text-slate-900">{f.site_id}</span>
+                    <span className="text-xs text-slate-400 truncate">{f.name}</span>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      · water {f.water_level == null ? "—" : `${f.water_level.toFixed(1)} cm`}
+                      {" · rain "}
+                      {f.rainfall == null ? "—" : `${f.rainfall.toFixed(1)} mm/h`}
+                    </span>
+                  </div>
+                  <span className={`text-xs font-medium ${meta.text}`}>{meta.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Alerts + predictive */}

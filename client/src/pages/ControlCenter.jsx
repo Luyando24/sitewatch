@@ -40,6 +40,8 @@ const GROUPS = [
     rows: [
       { kind: "range", category: "environment", metric: "temperature", label: "Temperature", unit: "°C", min: -5, max: 70, step: 0.1 },
       { kind: "range", category: "environment", metric: "humidity", label: "Humidity", unit: "%", min: 0, max: 100, step: 1 },
+      { kind: "range", category: "environment", metric: "rainfall", label: "Rainfall", unit: "mm/h", min: 0, max: 120, step: 1 },
+      { kind: "range", category: "environment", metric: "water_level", label: "Water level", unit: "cm", min: 0, max: 60, step: 1 },
       { kind: "number", category: "environment", metric: "smoke", label: "Smoke", unit: "ppm", min: 0, max: 500, step: 1 },
       { kind: "toggle", category: "environment", metric: "door_open", label: "Door", on: "Open", off: "Closed" },
       { kind: "toggle", category: "environment", metric: "motion", label: "Motion", on: "Detected", off: "Clear" },
