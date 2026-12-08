@@ -35,6 +35,7 @@ app.use("/api/users", require("./routes/users"));
 app.use("/api/devices", require("./routes/devices"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/assistant", require("./routes/assistant"));
+app.use("/api/docs", require("./routes/docs"));
 app.use("/api/admin", require("./routes/admin"));
 
 // ─── Health check ─────────────────────────────────────────────────────────────

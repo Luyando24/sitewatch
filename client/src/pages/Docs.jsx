@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../lib/api";
 
 const API_URL = "https://sitewatch360-api.fly.dev";
 
@@ -195,9 +196,172 @@ function Table({ head, rows }) {
   );
 }
 
+function DocsChat({ getContext }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([
+    {
+      role: "assistant",
+      content:
+        "Ask about the API, device ingestion, roles or any module. I answer from this documentation first, then the web.",
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const endRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    inputRef.current?.focus();
+  }, [open, messages, busy]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const send = async (e) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || busy) return;
+    setError(null);
+    const history = messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({ role: m.role, content: m.content }));
+    setMessages((prev) => [...prev, { role: "user", content: text }]);
+    setInput("");
+    setBusy(true);
+    try {
+      const res = await api.docsChat({ message: text, history, context: getContext() });
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: res.reply, references: res.references || [] },
+      ]);
+    } catch (err) {
+      setError(err.message || "The assistant is unavailable right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 bg-[#FFCC00] text-slate-950 font-semibold text-sm rounded-full pl-3 pr-4 py-2.5 shadow-lg hover:bg-[#FFD633] transition-colors"
+          aria-label="Open documentation assistant"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M21 12a9 9 0 01-9 9 9.9 9.9 0 01-4.255-.949L3 21l1.4-3.6A9 9 0 1121 12z" />
+          </svg>
+          Ask the docs
+        </button>
+      )}
+
+      {open && (
+        <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm h-[70vh] max-h-[560px] bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+          <header className="flex items-start justify-between gap-3 px-4 py-3 border-b border-slate-200">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Docs assistant</p>
+              <p className="text-[11px] text-slate-500">Answers from this page first, then the web</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="text-slate-400 hover:text-slate-700 p-1 -mr-1"
+              aria-label="Close assistant"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </header>
+
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+            {messages.map((m, i) => (
+              <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
+                <div
+                  className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                    m.role === "user"
+                      ? "bg-slate-900 text-white rounded-br-md"
+                      : "bg-slate-50 text-slate-700 border border-slate-200 rounded-bl-md"
+                  }`}
+                >
+                  {m.content}
+                  {m.references?.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
+                      <p className="text-[10px] font-medium text-slate-500">Web references</p>
+                      {m.references.map((r, ri) => (
+                        <a
+                          key={ri}
+                          href={r.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-[11px] text-slate-600 hover:text-slate-900 underline underline-offset-2 break-words"
+                        >
+                          {r.title}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {busy && (
+              <div className="flex justify-start">
+                <div className="rounded-2xl rounded-bl-md bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-500">
+                  Thinking…
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <p className="text-[11px] text-red-600 bg-red-50 border border-red-100 rounded-lg px-2.5 py-2">{error}</p>
+            )}
+            <div ref={endRef} />
+          </div>
+
+          <form onSubmit={send} className="border-t border-slate-200 p-3 flex items-end gap-2">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) send(e);
+              }}
+              rows={1}
+              maxLength={1200}
+              placeholder="Ask about the API, devices, or a module"
+              className="flex-1 resize-none text-xs border border-slate-200 rounded-xl px-3 py-2 text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300 max-h-24"
+            />
+            <button
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="bg-slate-950 hover:bg-slate-800 text-white text-xs font-medium rounded-xl px-3 py-2 disabled:opacity-40 flex-shrink-0"
+            >
+              Send
+            </button>
+          </form>
+          <p className="px-3 pb-2 -mt-1 text-[10px] text-slate-400">AI can be wrong — verify critical details.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function Docs() {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState("overview");
+  const mainRef = useRef(null);
 
   useEffect(() => {
     const ids = NAV.flatMap((g) => g.items.map((i) => i.id));
@@ -304,7 +468,7 @@ export default function Docs() {
         </aside>
 
         {/* Content */}
-        <main className="flex-1 min-w-0 max-w-3xl">
+        <main ref={mainRef} className="flex-1 min-w-0 max-w-3xl">
           <div className="mb-8">
             <h1 className="text-3xl sm:text-4xl font-black text-slate-950 tracking-tight">Documentation</h1>
             <p className="text-sm sm:text-base text-slate-600 mt-3 leading-relaxed max-w-2xl">
@@ -564,6 +728,8 @@ x-device-key: swd_your_key_here
           </footer>
         </main>
       </div>
+
+      <DocsChat getContext={() => (mainRef.current?.textContent || "").slice(0, 12000)} />
     </div>
   );
 }

@@ -113,6 +113,9 @@ export const api = {
   getAssistantInsights: ()  => request("/api/assistant/insights"),
   askAssistant: (body)      => request("/api/assistant/chat", { method: "POST", body: JSON.stringify(body) }),
 
+  // Public documentation assistant (docs-first grounding)
+  docsChat: (body)          => request("/api/docs/chat", { method: "POST", body: JSON.stringify(body) }),
+
   // Organizations (admin)
   getOrganizations: ()      => request("/api/orgs"),
   onboardTenant: (body)     => request("/api/orgs", { method: "POST", body: JSON.stringify(body) }),
