@@ -6,16 +6,16 @@ import { playAlertTone, unlockAudio } from "../lib/sound";
 import { useState, useEffect } from "react";
 
 const NAV = [
-  { to: "/dashboard",              label: "Overview" },
-  { to: "/dashboard/intelligence", label: "Intelligence" },
-  { to: "/dashboard/sites",        label: "Sites" },
-  { to: "/dashboard/power",        label: "Power" },
-  { to: "/dashboard/fuel",         label: "Fuel & Gen" },
-  { to: "/dashboard/security",     label: "Security" },
-  { to: "/dashboard/cctv",         label: "CCTV" },
-  { to: "/dashboard/environment",  label: "Environment" },
-  { to: "/dashboard/commercial",   label: "Commercial" },
-  { to: "/dashboard/reports",      label: "Reports" },
+  { to: "/dashboard",              label: "Overview",     group: "Monitoring" },
+  { to: "/dashboard/sites",        label: "Sites",        group: "Monitoring" },
+  { to: "/dashboard/power",        label: "Power",        group: "Monitoring" },
+  { to: "/dashboard/fuel",         label: "Fuel & Gen",   group: "Monitoring" },
+  { to: "/dashboard/security",     label: "Security",     group: "Monitoring" },
+  { to: "/dashboard/cctv",         label: "CCTV",         group: "Monitoring" },
+  { to: "/dashboard/environment",  label: "Environment",  group: "Monitoring" },
+  { to: "/dashboard/intelligence", label: "Intelligence", group: "Analysis" },
+  { to: "/dashboard/commercial",   label: "Commercial",   group: "Analysis" },
+  { to: "/dashboard/reports",      label: "Reports",      group: "Analysis" },
 ];
 
 const getIcon = (label) => {
@@ -151,12 +151,16 @@ export default function Layout() {
     }
   };
 
-  const navItems = NAV.filter(
-    (item) => item.to !== "/dashboard/intelligence" || isAssistant
-  ).map((item) => ({
-    ...item,
-    display: isIsp && item.to === "/dashboard/sites" ? "My Towers" : item.label,
-  }));
+  const navGroups = [];
+  NAV.filter((item) => item.to !== "/dashboard/intelligence" || isAssistant).forEach((item) => {
+    const entry = {
+      ...item,
+      display: isIsp && item.to === "/dashboard/sites" ? "My Towers" : item.label,
+    };
+    const group = navGroups.find((g) => g.title === item.group);
+    if (group) group.items.push(entry);
+    else navGroups.push({ title: item.group, items: [entry] });
+  });
 
   useEffect(() => {
     // Show toast on new critical alerts
@@ -180,6 +184,43 @@ export default function Layout() {
 
   const closeSidebar = () => setSidebarOpen(false);
 
+  const renderNavItem = (item) =>
+    item.to === "/dashboard/intelligence" ? (
+      <a
+        key={item.to}
+        href={item.to}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={closeSidebar}
+        className="nav-link"
+        title="Open Intelligence in a new tab"
+      >
+        <span className="flex-shrink-0 leading-none">{getIcon(item.label)}</span>
+        <span>{item.display}</span>
+        <svg
+          className="ml-auto h-3 w-3 flex-shrink-0 text-slate-400"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M7 17 17 7M9 7h8v8" />
+        </svg>
+      </a>
+    ) : (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        end={item.to === "/dashboard"}
+        onClick={closeSidebar}
+        className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+      >
+        <span className="flex-shrink-0 leading-none">{getIcon(item.label)}</span>
+        <span>{item.display}</span>
+      </NavLink>
+    );
+
   const renderSidebarContent = (isMobile = false) => (
     <>
       {/* Logo */}
@@ -200,99 +241,71 @@ export default function Layout() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
-        {navItems.map((item) =>
-          item.to === "/dashboard/intelligence" ? (
-            <a
-              key={item.to}
-              href={item.to}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={closeSidebar}
-              className="nav-link"
-              title="Open Intelligence in a new tab"
-            >
-              <span className="flex-shrink-0 leading-none">{getIcon(item.label)}</span>
-              <span>{item.display}</span>
-              <svg
-                className="ml-auto h-3 w-3 flex-shrink-0 text-slate-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M7 17 17 7M9 7h8v8" />
-              </svg>
-            </a>
-          ) : (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/dashboard"}
-              onClick={closeSidebar}
-              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-            >
-              <span className="flex-shrink-0 leading-none">{getIcon(item.label)}</span>
-              <span>{item.display}</span>
-            </NavLink>
-          )
-        )}
+      <nav className="flex-1 px-3 py-3 overflow-y-auto">
+        {navGroups.map((group, gi) => (
+          <div key={group.title} className={gi === 0 ? "" : "mt-4 pt-3 border-t border-slate-100"}>
+            <p className="px-3 pb-1.5 text-[11px] font-medium text-slate-400">{group.title}</p>
+            <div className="space-y-0.5">{group.items.map(renderNavItem)}</div>
+          </div>
+        ))}
 
         {canManageUsers && (
-          <div className="mt-2 pt-2 border-t border-slate-100 space-y-0.5">
-            <NavLink
-              to="/dashboard/users"
-              onClick={closeSidebar}
-              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-            >
-              <span className="flex-shrink-0 leading-none">{getIcon("Users")}</span>
-              <span>Users & roles</span>
-            </NavLink>
-            <NavLink
-              to="/dashboard/alert-routing"
-              onClick={closeSidebar}
-              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-            >
-              <span className="flex-shrink-0 leading-none">{getIcon("Alert routing")}</span>
-              <span>Alert routing</span>
-            </NavLink>
-            {isAdmin && (
-              <>
-                <NavLink
-                  to="/dashboard/orgs"
-                  onClick={closeSidebar}
-                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                >
-                  <span className="flex-shrink-0 leading-none">{getIcon("Organizations")}</span>
-                  <span>Organizations</span>
-                </NavLink>
-                <NavLink
-                  to="/dashboard/system"
-                  onClick={closeSidebar}
-                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                >
-                  <span className="flex-shrink-0 leading-none">{getIcon("System settings")}</span>
-                  <span>System settings</span>
-                </NavLink>
-                <NavLink
-                  to="/dashboard/control-center"
-                  onClick={closeSidebar}
-                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                >
-                  <span className="flex-shrink-0 leading-none">{getIcon("Control center")}</span>
-                  <span>Control center</span>
-                </NavLink>
-                <NavLink
-                  to="/dashboard/admin"
-                  onClick={closeSidebar}
-                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                >
-                  <span className="flex-shrink-0 leading-none">{getIcon("Admin")}</span>
-                  <span>Demo controls</span>
-                </NavLink>
-              </>
-            )}
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <p className="px-3 pb-1.5 text-[11px] font-medium text-slate-400">Administration</p>
+            <div className="space-y-0.5">
+              <NavLink
+                to="/dashboard/users"
+                onClick={closeSidebar}
+                className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+              >
+                <span className="flex-shrink-0 leading-none">{getIcon("Users")}</span>
+                <span>Users & roles</span>
+              </NavLink>
+              <NavLink
+                to="/dashboard/alert-routing"
+                onClick={closeSidebar}
+                className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+              >
+                <span className="flex-shrink-0 leading-none">{getIcon("Alert routing")}</span>
+                <span>Alert routing</span>
+              </NavLink>
+              {isAdmin && (
+                <>
+                  <NavLink
+                    to="/dashboard/orgs"
+                    onClick={closeSidebar}
+                    className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                  >
+                    <span className="flex-shrink-0 leading-none">{getIcon("Organizations")}</span>
+                    <span>Organizations</span>
+                  </NavLink>
+                  <NavLink
+                    to="/dashboard/system"
+                    onClick={closeSidebar}
+                    className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                  >
+                    <span className="flex-shrink-0 leading-none">{getIcon("System settings")}</span>
+                    <span>System settings</span>
+                  </NavLink>
+                  <NavLink
+                    to="/dashboard/control-center"
+                    onClick={closeSidebar}
+                    className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                  >
+                    <span className="flex-shrink-0 leading-none">{getIcon("Control center")}</span>
+                    <span>Control center</span>
+                  </NavLink>
+                  <NavLink
+                    to="/dashboard/admin"
+                    onClick={closeSidebar}
+                    className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                  >
+                    <span className="flex-shrink-0 leading-none">{getIcon("Admin")}</span>
+                    <span>Demo controls</span>
+                  </NavLink>
+                </>
+              )}
+            </div>
           </div>
         )}
       </nav>
