@@ -262,6 +262,8 @@ export default function SiteDetail() {
         </div>
       )}
 
+      {canManageDevices && <SiteDevicesCard siteId={site.id} />}
+
       {/* Metric tiles */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <MetricTile label="Power source" value={powerLabel} unit="" />
@@ -385,8 +387,6 @@ export default function SiteDetail() {
           </div>
         </div>
       )}
-
-      {canManageDevices && <SiteDevicesCard siteId={site.id} />}
 
       {editing && (
         <SiteFormModal
