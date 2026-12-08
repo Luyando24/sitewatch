@@ -75,6 +75,7 @@ export default function SiteDetail() {
   const [configNotice, setConfigNotice] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+  const [tab, setTab] = useState("overview");
   const { on } = useSocket();
 
   const loadSite = async () => {
@@ -245,7 +246,30 @@ export default function SiteDetail() {
 
       {deleteError && <p className="text-xs text-red-600">{deleteError}</p>}
 
-      {/* Uptime banner */}
+      {canManageDevices && (
+        <div className="flex gap-1 border-b border-slate-100 overflow-x-auto whitespace-nowrap scrollbar-none">
+          {[
+            { key: "overview", label: "Overview" },
+            { key: "devices", label: "Devices" },
+          ].map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setTab(t.key)}
+              className={`px-4 py-2.5 text-xs font-medium transition-colors border-b-2 -mb-px flex-shrink-0 ${
+                tab === t.key
+                  ? "border-[#FFCC00] text-slate-900 font-semibold"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === "overview" && (
+        <>
+          {/* Uptime banner */}
       {uptime && (
         <div className="card p-4 flex items-center justify-between">
           <div>
@@ -261,8 +285,6 @@ export default function SiteDetail() {
           </div>
         </div>
       )}
-
-      {canManageDevices && <SiteDevicesCard siteId={site.id} />}
 
       {/* Metric tiles */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
@@ -386,6 +408,12 @@ export default function SiteDetail() {
             )}
           </div>
         </div>
+      )}
+        </>
+      )}
+
+      {canManageDevices && tab === "devices" && (
+        <SiteDevicesCard siteId={site.id} />
       )}
 
       {editing && (
