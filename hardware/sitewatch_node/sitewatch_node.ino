@@ -1,12 +1,7 @@
 /*
  * SiteWatch 360 — tower sensor node (ESP32)
  *
- * Posts a batch of readings to the SiteWatch API over HTTPS every 30 seconds.
- * The device key identifies the tower, so no tower ID is needed here.
- *
- * 1. Fill in the configuration block below.
- * 2. Register the device on the tower page in SiteWatch and copy its key once.
- * 3. Replace the placeholder read*() functions with your sensor drivers.
+
  *
  * See ../README.md for the payload schema, metric ranges and status codes.
  */

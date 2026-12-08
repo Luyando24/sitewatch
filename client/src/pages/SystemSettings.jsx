@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import SiteDevicesCard from "../components/SiteDevicesCard";
+import { useSitesQuery } from "../hooks/queries";
 
 const SOURCES = [
   {
@@ -21,6 +22,18 @@ export default function SystemSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [deviceSiteId, setDeviceSiteId] = useState("");
+
+  const { data: sitesData } = useSitesQuery();
+  const sites = sitesData || [];
+
+  useEffect(() => {
+    const list = sitesData || [];
+    if (!list.length) return;
+    if (!deviceSiteId || !list.some((s) => s.id === deviceSiteId)) {
+      setDeviceSiteId(list[0].id);
+    }
+  }, [sitesData, deviceSiteId]);
 
   useEffect(() => {
     api.getAdminSettings()
@@ -115,16 +128,32 @@ export default function SystemSettings() {
                 </div>
               </div>
               {source === "hardware" && (
-                <p className="text-[11px] text-slate-500">
-                  Add devices for a tower on its detail page under{" "}
-                  <Link to="/dashboard/sites" className="text-slate-700 underline decoration-slate-300 hover:decoration-slate-500">
-                    Sites
-                  </Link>
-                  .
-                </p>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium text-slate-800">Tower</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Devices are registered per tower</p>
+                  </div>
+                  {sites.length ? (
+                    <select
+                      value={deviceSiteId}
+                      onChange={(e) => setDeviceSiteId(e.target.value)}
+                      className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300 max-w-[260px]"
+                    >
+                      {sites.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name} · {s.id}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">No towers yet</span>
+                  )}
+                </div>
               )}
             </div>
           </div>
+
+          {source === "hardware" && deviceSiteId && (
+            <SiteDevicesCard key={deviceSiteId} siteId={deviceSiteId} />
+          )}
 
           <div className="card">
             <div className="card-header">
