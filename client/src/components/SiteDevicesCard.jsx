@@ -13,11 +13,13 @@ const POLL_MS = 30 * 1000;
 // Per-device host/control settings are UI-only for now, so they live in the
 // browser keyed by device id rather than in the devices table.
 const PREFS_KEY = "sw360_device_prefs";
-const COMPUTERS = [
-  { id: "gateway", label: "SiteWatch Gateway (on-site PC)", short: "Gateway" },
-  { id: "edge", label: "Tower edge node", short: "Edge node" },
-  { id: "relay", label: "Cloud relay", short: "Cloud relay" },
-  { id: "custom", label: "Custom host", short: "Custom" },
+// The computer registry is also UI-only, shared across towers in this browser.
+const COMPUTERS_KEY = "sw360_computers";
+const COMPUTER_ROLES = ["Gateway", "Edge node", "Relay", "Workstation"];
+const DEFAULT_COMPUTERS = [
+  { id: "gateway", name: "SiteWatch Gateway", ip: "", role: "Gateway" },
+  { id: "edge", name: "Tower edge node", ip: "", role: "Edge node" },
+  { id: "relay", name: "Cloud relay", ip: "", role: "Relay" },
 ];
 const KEY_RE = /^swd_[A-Za-z0-9_-]{6,}$/;
 const FIELD =
@@ -37,6 +39,28 @@ function writePrefs(prefs) {
   } catch {
     /* storage unavailable — keep settings in memory only */
   }
+}
+
+function readComputers() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COMPUTERS_KEY));
+    if (Array.isArray(raw)) return raw;
+  } catch {
+    /* ignore malformed storage */
+  }
+  return DEFAULT_COMPUTERS;
+}
+
+function writeComputers(list) {
+  try {
+    localStorage.setItem(COMPUTERS_KEY, JSON.stringify(list));
+  } catch {
+    /* storage unavailable — keep in memory only */
+  }
+}
+
+function newComputerId() {
+  return `pc-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
 function timeAgo(iso, now = Date.now()) {
@@ -78,8 +102,11 @@ export default function SiteDevicesCard({ siteId }) {
   const [now, setNow] = useState(() => Date.now());
 
   const [prefs, setPrefs] = useState(readPrefs);
+  const [computers, setComputers] = useState(readComputers);
+  const [computerForm, setComputerForm] = useState({ name: "", ip: "", role: "Gateway" });
+  const [editingComputer, setEditingComputer] = useState(null);
   const [openId, setOpenId] = useState(null);
-  const [editor, setEditor] = useState({ name: "", computer: "gateway", ip: "", keyInput: "" });
+  const [editor, setEditor] = useState({ name: "", computer: "", ip: "", keyInput: "" });
   const [flash, setFlash] = useState(false);
 
   const flashSaved = () => {
@@ -184,7 +211,7 @@ export default function SiteDevicesCard({ siteId }) {
     setOpenId(device.id);
     setEditor({
       name: device.name,
-      computer: p.computer || "gateway",
+      computer: p.computer || "",
       ip: p.ip || "",
       keyInput: "",
     });
@@ -232,6 +259,53 @@ export default function SiteDevicesCard({ siteId }) {
     if (next === "restarting") {
       setTimeout(() => patchPrefs(device.id, { control: "running" }), 2200);
     }
+  };
+
+  const updateComputers = (updater) => {
+    setComputers((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      writeComputers(next);
+      return next;
+    });
+  };
+
+  const addComputer = (e) => {
+    e.preventDefault();
+    const trimmed = computerForm.name.trim();
+    if (trimmed.length < 2) {
+      setError("Computer name must be at least 2 characters");
+      return;
+    }
+    setError(null);
+    updateComputers((prev) => [
+      ...prev,
+      { id: newComputerId(), name: trimmed, ip: computerForm.ip.trim(), role: computerForm.role },
+    ]);
+    setComputerForm({ name: "", ip: "", role: "Gateway" });
+  };
+
+  const saveComputer = () => {
+    if (!editingComputer) return;
+    const trimmed = editingComputer.name.trim();
+    if (trimmed.length < 2) {
+      setError("Computer name must be at least 2 characters");
+      return;
+    }
+    setError(null);
+    updateComputers((prev) =>
+      prev.map((c) =>
+        c.id === editingComputer.id
+          ? { ...c, name: trimmed, ip: editingComputer.ip.trim(), role: editingComputer.role }
+          : c
+      )
+    );
+    setEditingComputer(null);
+  };
+
+  const deleteComputer = (id) => {
+    const target = computers.find((c) => c.id === id);
+    if (!window.confirm(`Remove "${target?.name || "this computer"}"? Devices assigned to it become unassigned.`)) return;
+    updateComputers((prev) => prev.filter((c) => c.id !== id));
   };
 
   const copyKey = async () => {
@@ -297,6 +371,7 @@ export default function SiteDevicesCard({ siteId }) {
               const rawControl = pref.control || (device.active ? "running" : "paused");
               const ctl = controlState(rawControl);
               const keyMask = pref.keyMask || `${device.key_prefix}…`;
+              const pc = computers.find((c) => c.id === pref.computer);
               const isOpen = openId === device.id;
               const working = busy === device.id;
               return (
@@ -312,7 +387,7 @@ export default function SiteDevicesCard({ siteId }) {
                         </span>
                       </p>
                       <p className="text-[11px] text-slate-500 font-mono mt-0.5 break-all">
-                        {device.key_prefix}…{pref.ip ? ` · ${pref.ip}` : ""} · last report {timeAgo(device.last_seen_at, now)}
+                        {device.key_prefix}…{pc ? ` · ${pc.name}` : ""}{pref.ip ? ` · ${pref.ip}` : ""} · last report {timeAgo(device.last_seen_at, now)}
                       </p>
                     </div>
                     <button
@@ -354,12 +429,19 @@ export default function SiteDevicesCard({ siteId }) {
                           <label className="flex flex-col gap-1 min-w-0">
                             <span className="text-[11px] text-slate-500">Computer</span>
                             <select
-                              value={editor.computer}
-                              onChange={(e) => setEditor((f) => ({ ...f, computer: e.target.value }))}
+                              value={computers.some((c) => c.id === editor.computer) ? editor.computer : ""}
+                              onChange={(e) => {
+                                const id = e.target.value;
+                                const next = computers.find((c) => c.id === id);
+                                setEditor((f) => ({ ...f, computer: id, ip: f.ip || next?.ip || "" }));
+                              }}
                               className={FIELD}
                             >
-                              {COMPUTERS.map((c) => (
-                                <option key={c.id} value={c.id}>{c.label}</option>
+                              <option value="">Unassigned</option>
+                              {computers.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}{c.role ? ` · ${c.role}` : ""}
+                                </option>
                               ))}
                             </select>
                           </label>
@@ -484,6 +566,117 @@ export default function SiteDevicesCard({ siteId }) {
             {busy === "add" ? "Adding..." : "Add device"}
           </button>
         </form>
+
+        <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+          <summary className="cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900">
+            Computers{computers.length ? ` (${computers.length})` : ""}
+          </summary>
+          <div className="mt-3 space-y-3">
+            <p className="text-[11px] text-slate-500">
+              Register the machines that connect to this tower's devices, then assign one when you manage a device.
+            </p>
+
+            <div className="space-y-1.5">
+              {computers.length === 0 ? (
+                <p className="text-[11px] text-slate-400">No computers yet — add one below.</p>
+              ) : (
+                computers.map((c) =>
+                  editingComputer?.id === c.id ? (
+                    <div key={c.id} className="rounded-md border border-slate-200 bg-white p-2 space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={editingComputer.name}
+                          onChange={(e) => setEditingComputer((f) => ({ ...f, name: e.target.value }))}
+                          placeholder="Computer name"
+                          maxLength={60}
+                          className={FIELD}
+                        />
+                        <input
+                          type="text"
+                          value={editingComputer.ip}
+                          onChange={(e) => setEditingComputer((f) => ({ ...f, ip: e.target.value }))}
+                          placeholder="IP address"
+                          className={FIELD}
+                        />
+                        <select
+                          value={editingComputer.role}
+                          onChange={(e) => setEditingComputer((f) => ({ ...f, role: e.target.value }))}
+                          className={FIELD}
+                        >
+                          {COMPUTER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={saveComputer} className="btn-primary text-xs px-3 py-1.5">
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingComputer(null)}
+                          className="text-[11px] text-slate-500 hover:text-slate-800"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={c.id} className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-slate-900 truncate">{c.name}</p>
+                        <p className="text-[11px] text-slate-500 font-mono truncate">
+                          {c.role}{c.ip ? ` · ${c.ip}` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingComputer({ ...c })}
+                        className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteComputer(c.id)}
+                        className="text-[11px] text-red-600 hover:text-red-700 px-2 py-1"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )
+                )
+              )}
+            </div>
+
+            <form onSubmit={addComputer} className="flex flex-col sm:flex-row gap-2 pt-1">
+              <input
+                type="text"
+                value={computerForm.name}
+                onChange={(e) => setComputerForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="Computer name"
+                maxLength={60}
+                className={`${FIELD} flex-1 min-w-0`}
+              />
+              <input
+                type="text"
+                value={computerForm.ip}
+                onChange={(e) => setComputerForm((f) => ({ ...f, ip: e.target.value }))}
+                placeholder="IP address"
+                className={`${FIELD} sm:w-40`}
+              />
+              <select
+                value={computerForm.role}
+                onChange={(e) => setComputerForm((f) => ({ ...f, role: e.target.value }))}
+                className={`${FIELD} sm:w-36`}
+              >
+                {COMPUTER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+              <button type="submit" className="btn-primary text-xs px-3 py-1.5 flex-shrink-0">
+                Add computer
+              </button>
+            </form>
+          </div>
+        </details>
 
         <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <summary className="cursor-pointer select-none text-xs font-medium text-slate-600 hover:text-slate-900">

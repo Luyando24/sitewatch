@@ -140,10 +140,14 @@ export default function Landing() {
             <a href="#features" className="hover:text-slate-600 transition-colors">Features</a>
             <a href="#solutions" className="hover:text-slate-600 transition-colors">Solutions</a>
             <a href="#integrations" className="hover:text-slate-600 transition-colors">Integrations</a>
+            <Link to="/docs" className="hover:text-slate-600 transition-colors">Docs</Link>
           </div>
 
           {/* Actions */}
           <div className="flex items-center gap-3">
+            <Link to="/docs" className="sm:hidden text-sm font-bold text-slate-800 hover:text-slate-950 px-2 py-2">
+              Docs
+            </Link>
             <Link to="/login" className="hidden sm:block text-sm font-bold text-slate-800 hover:text-slate-950 px-3 py-2">
               Sign In
             </Link>
@@ -455,6 +459,7 @@ export default function Landing() {
           <div className="grid grid-cols-2 gap-8 text-xs text-slate-400 font-bold">
             <div className="space-y-2">
               <p className="text-[#FFCC00] uppercase tracking-widest text-[10px] mb-3">Platform</p>
+              <Link to="/docs" className="block hover:text-white transition-colors">Documentation</Link>
               <p className="hover:text-white transition-colors cursor-pointer">NOC Console</p>
               <p className="hover:text-white transition-colors cursor-pointer">Power Monitoring</p>
               <p className="hover:text-white transition-colors cursor-pointer">Security & Alarms</p>

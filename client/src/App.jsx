@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import Layout from "./components/Layout";
 import OfflineBanner from "./components/OfflineBanner";
 import Landing from "./pages/Landing";
+import Docs from "./pages/Docs";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Sites from "./pages/Sites";
@@ -101,6 +102,7 @@ export default function App() {
         <Routes>
           {/* Public */}
           <Route path="/" element={<PublicOnlyRoute><Landing /></PublicOnlyRoute>} />
+          <Route path="/docs" element={<Docs />} />
           <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
 
           {/* Standalone app window (opens in its own tab) */}
