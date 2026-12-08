@@ -73,6 +73,61 @@ const FEATURES = [
   },
 ];
 
+function ArchZone({ step, title, badge, children }) {
+  return (
+    <div className="flex h-full flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono text-[10px] text-[#FFCC00]">{step}</span>
+          <h3 className="text-sm font-bold text-white">{title}</h3>
+        </div>
+        {badge && (
+          <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">{badge}</span>
+        )}
+      </div>
+      <div className="divide-y divide-white/5">{children}</div>
+    </div>
+  );
+}
+
+function ArchItem({ icon, title, badge, children }) {
+  return (
+    <div className="flex gap-3 py-3">
+      <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/[0.04] text-slate-400">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-100">
+          {title}
+          {badge && <span className="font-mono text-[10px] font-normal text-slate-500">{badge}</span>}
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{children}</p>
+      </div>
+    </div>
+  );
+}
+
+function ArchLink({ label, detail }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-1.5 py-2 lg:py-0">
+      <span className="text-[9px] font-medium uppercase tracking-[0.14em] text-slate-500">{label}</span>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 72 16"
+        className="h-4 w-14 rotate-90 text-slate-600 lg:rotate-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path d="M2 8h64" />
+        <path d="M60 3l8 5-8 5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="text-center text-[10px] leading-tight text-slate-500">{detail}</span>
+    </div>
+  );
+}
+
+
 export default function Landing() {
   const [activeSite, setActiveSite] = useState("LSK-001");
   const [powerSource, setPowerSource] = useState("Grid");
@@ -139,6 +194,7 @@ export default function Landing() {
           <div className="hidden lg:flex items-center gap-8 text-sm font-bold text-slate-900">
             <a href="#features" className="hover:text-slate-600 transition-colors">Features</a>
             <a href="#solutions" className="hover:text-slate-600 transition-colors">Solutions</a>
+            <a href="#architecture" className="hover:text-slate-600 transition-colors">Architecture</a>
             <a href="#integrations" className="hover:text-slate-600 transition-colors">Integrations</a>
             <Link to="/docs" className="hover:text-slate-600 transition-colors">Docs</Link>
           </div>
@@ -311,6 +367,202 @@ export default function Landing() {
                 <p className="text-xs text-slate-300 leading-relaxed">{card.desc}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── ARCHITECTURE — site edge to console ─────────────────────────────── */}
+      <section id="architecture" className="scroll-mt-24 bg-[#05080F] border-y border-slate-900 py-16 sm:py-24 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6 mb-10">
+            <div>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">System Architecture</span>
+              <h2 className="text-3xl font-black text-white mt-2">From tower sensors to the NOC console</h2>
+              <p className="text-sm text-slate-400 mt-3 max-w-2xl leading-relaxed">
+                One on-site computer per tower collects every sensor, survives power and network outages, and streams
+                validated telemetry to the cloud over Starlink, fibre or mobile data. Operators then work in a browser —
+                nothing to install at the tower.
+              </p>
+            </div>
+            <Link to="/docs" className="hidden lg:inline-flex flex-shrink-0 items-center gap-1.5 text-xs font-bold text-slate-300 border border-white/15 hover:border-white/30 hover:text-white px-4 py-2 rounded-full transition-colors">
+              API &amp; ingest docs →
+            </Link>
+          </div>
+
+          <div className="rounded-3xl border border-white/10 bg-[#0A0F1C] p-4 sm:p-6">
+            <div className="grid grid-cols-1 items-stretch gap-2 lg:grid-cols-[1fr_76px_1fr_76px_1fr] lg:gap-0">
+              {/* Site edge */}
+              <ArchZone step="01" title="On site" badge="Per tower">
+                <ArchItem
+                  title="Sensors & devices"
+                  badge="11 channels"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9z" />
+                    </svg>
+                  }
+                >
+                  Grid voltage, diesel, generator runtime, temperature, humidity, rainfall, water level, smoke, door,
+                  motion and intrusion.
+                  <span className="mt-2 flex flex-wrap gap-1.5">
+                    {["Power", "Fuel", "Environment", "Security"].map((tag) => (
+                      <span key={tag} className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
+                </ArchItem>
+                <ArchItem
+                  title="On-site computer"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 17h6M12 13v4M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                    </svg>
+                  }
+                >
+                  Provisioned from the console with each device key and IP, it runs the agent over site Wi-Fi and batches
+                  readings.
+                </ArchItem>
+                <ArchItem
+                  title="Power"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                  }
+                >
+                  Main grid or solar, with generator and battery backup keeping the computer and router alive through
+                  outages.
+                </ArchItem>
+                <ArchItem
+                  title="Uplink"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12.55a11 11 0 0114.08 0M1.42 9a16 16 0 0121.16 0M8.53 16.11a6 6 0 016.95 0M12 20h.01" />
+                    </svg>
+                  }
+                >
+                  Site router to Starlink, fibre or 4G/5G — outbound HTTPS and WebSocket only. No inbound ports at the
+                  tower.
+                </ArchItem>
+              </ArchZone>
+
+              <ArchLink label="Telemetry" detail="HTTPS + WSS" />
+
+              {/* Cloud platform */}
+              <ArchZone step="02" title="Cloud platform" badge="Fly.io">
+                <ArchItem
+                  title="Ingest API"
+                  badge="POST /api/readings/submit"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 9l3 3-3 3m5 0h3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                    </svg>
+                  }
+                >
+                  Device keys (swd_…) are verified and every metric is range-checked before anything is stored.
+                </ArchItem>
+                <ArchItem
+                  title="Data & auth"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7c0 1.657 3.582 3 8 3s8-1.343 8-3-3.582-3-8-3-8 1.343-8 3zm0 5c0 1.657 3.582 3 8 3s8-1.343 8-3M4 7v10c0 1.657 3.582 3 8 3s8-1.343 8-3V7" />
+                    </svg>
+                  }
+                >
+                  Supabase Postgres stores readings, sites, alerts and tenancy; Supabase Auth scopes every query by role
+                  and organization.
+                </ArchItem>
+                <ArchItem
+                  title="Realtime stream"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                  }
+                >
+                  Socket.IO pushes new readings, site status and alerts to every open console in under a second.
+                </ArchItem>
+                <ArchItem
+                  title="Intelligence"
+                  badge="Groq + Exa"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3a9 9 0 019 9 9 9 0 01-9 9 9 9 0 01-9-9 4.5 4.5 0 009 0 4.5 4.5 0 00-9 0" />
+                    </svg>
+                  }
+                >
+                  Predictive checks and the SiteWatch Assistant, grounded in live telemetry and the documentation.
+                </ArchItem>
+              </ArchZone>
+
+              <ArchLink label="Sessions" detail="JWT over HTTPS" />
+
+              {/* Operator surfaces */}
+              <ArchZone step="03" title="Operator surfaces" badge="Any browser">
+                <ArchItem
+                  title="NOC console"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 3v18h18M7 15l4-4 3 3 5-6" />
+                    </svg>
+                  }
+                >
+                  Live estate map, alarm queue and SLA compliance for the operators on shift.
+                </ArchItem>
+                <ArchItem
+                  title="Module dashboards"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h7v6H4zm9 0h7v10h-7zM4 13h7v6H4zm9 4h7v2h-7z" />
+                    </svg>
+                  }
+                >
+                  Power, fuel, environment, security and predictive maintenance, each with its own detail screen.
+                </ArchItem>
+                <ArchItem
+                  title="Alerts & reports"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0a3 3 0 11-6 0" />
+                    </svg>
+                  }
+                >
+                  Acknowledge and resolve alarms, route email alerts, and export SLA, executive and predictive reports.
+                </ArchItem>
+                <ArchItem
+                  title="SiteWatch Assistant"
+                  icon={
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M21 12a9 9 0 01-9 9 9.9 9.9 0 01-4.255-.949L3 21l1.4-3.6A9 9 0 1121 12z" />
+                    </svg>
+                  }
+                >
+                  Ask about the API, devices or a module from any screen, answered from the docs first.
+                </ArchItem>
+              </ArchZone>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-white/10 pt-5 sm:grid-cols-3">
+              <div>
+                <p className="text-[11px] font-semibold text-slate-200">Power ride-through</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Grid or solar is primary; the generator and battery backup keep the edge online during outages.
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-200">Store and forward</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  If Starlink or mobile data drops, readings buffer on the computer and replay when the link returns.
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-200">Outbound only</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Device keys are hashed at rest and every connection from the tower is pushed out over HTTPS and WSS.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
