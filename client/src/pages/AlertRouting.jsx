@@ -10,13 +10,62 @@ const GROUPS = [
   { key: "weather", label: "Weather", hint: "Forecast flood and storm warnings" },
 ];
 
-const inputClass =
-  "w-full sm:w-80 text-sm px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-[#FFCC00]/40";
+const fieldClass =
+  "w-full text-sm px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-[#FFCC00]/40";
+
+const PHONE_CHANNELS = [
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "sms", label: "SMS" },
+];
+
+const ZAMBIA_CODE = "+260";
+const PHONE_STORAGE_PREFIX = "smarttower:alert-phones:";
 
 function draftsFrom(routing) {
   return Object.fromEntries(
     GROUPS.map((group) => [group.key, (routing?.alert_emails?.[group.key] || []).join(", ")])
   );
+}
+
+function emptyPhoneDrafts() {
+  return Object.fromEntries(
+    PHONE_CHANNELS.map((channel) => [
+      channel.key,
+      Object.fromEntries(GROUPS.map((group) => [group.key, ""])),
+    ])
+  );
+}
+
+// WhatsApp and SMS are interface-only for now, so numbers live in this
+// browser until delivery is connected to the alert pipeline.
+function loadPhoneDrafts(orgId) {
+  const drafts = emptyPhoneDrafts();
+  if (!orgId) return drafts;
+  try {
+    const stored = JSON.parse(localStorage.getItem(PHONE_STORAGE_PREFIX + orgId) || "null");
+    PHONE_CHANNELS.forEach((channel) => {
+      GROUPS.forEach((group) => {
+        const list = stored?.[channel.key]?.[group.key];
+        if (Array.isArray(list)) drafts[channel.key][group.key] = list.join(", ");
+      });
+    });
+  } catch {
+    // Unreadable or unavailable storage falls back to empty drafts.
+  }
+  return drafts;
+}
+
+// Zambian mobile numbers are nine digits after +260. Numbers entered with a
+// country code are kept as typed; a leading zero (local format) is dropped.
+function normalizePhone(raw) {
+  let digits = raw.replace(/[\s().-]/g, "");
+  if (digits.startsWith("00")) digits = `+${digits.slice(2)}`;
+  if (digits.startsWith("+")) {
+    return /^\+\d{8,15}$/.test(digits) ? { value: digits } : { error: true };
+  }
+  const national = digits.replace(/^0/, "");
+  if (!/^\d{9}$/.test(national)) return { error: true };
+  return { value: `${ZAMBIA_CODE}${national}` };
 }
 
 export default function AlertRouting() {
@@ -25,6 +74,7 @@ export default function AlertRouting() {
   const [orgId, setOrgId] = useState(isAdmin ? "" : user?.orgId || "");
   const [routing, setRouting] = useState(null);
   const [drafts, setDrafts] = useState(draftsFrom(null));
+  const [phoneDrafts, setPhoneDrafts] = useState(() => emptyPhoneDrafts());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -51,6 +101,7 @@ export default function AlertRouting() {
     setLoading(true);
     setNotice("");
     setError("");
+    setPhoneDrafts(loadPhoneDrafts(orgId));
     api.getOrgAlertEmails(orgId)
       .then((data) => {
         setRouting(data);
@@ -68,6 +119,14 @@ export default function AlertRouting() {
     setDrafts((prev) => ({ ...prev, [key]: e.target.value }));
   };
 
+  const setPhoneDraft = (channel, key) => (e) => {
+    setNotice("");
+    setPhoneDrafts((prev) => ({
+      ...prev,
+      [channel]: { ...prev[channel], [key]: e.target.value },
+    }));
+  };
+
   const save = async (e) => {
     e.preventDefault();
     setNotice("");
@@ -82,11 +141,37 @@ export default function AlertRouting() {
       if (emails.length) alert_emails[group.key] = emails;
     }
 
+    const phones = {};
+    for (const channel of PHONE_CHANNELS) {
+      phones[channel.key] = {};
+      for (const group of GROUPS) {
+        const numbers = [];
+        const parts = (phoneDrafts[channel.key][group.key] || "")
+          .split(/[,;\s]+/)
+          .filter(Boolean);
+        for (const part of parts) {
+          const normalized = normalizePhone(part);
+          if (normalized.error) {
+            setError(`Invalid ${channel.label} number for ${group.label}: ${part}`);
+            return;
+          }
+          if (!numbers.includes(normalized.value)) numbers.push(normalized.value);
+        }
+        if (numbers.length) phones[channel.key][group.key] = numbers;
+      }
+    }
+
     setSaving(true);
     try {
       const data = await api.updateOrgAlertEmails(orgId, { alert_emails });
       setRouting(data);
       setDrafts(draftsFrom(data));
+      try {
+        localStorage.setItem(PHONE_STORAGE_PREFIX + orgId, JSON.stringify(phones));
+      } catch {
+        // Storage can be unavailable in private mode; email routing still saves.
+      }
+      setPhoneDrafts(loadPhoneDrafts(orgId));
       setNotice("Routing saved");
     } catch (err) {
       setError(err.message);
@@ -111,8 +196,8 @@ export default function AlertRouting() {
           <h1 className="page-title">Alert routing</h1>
           <p className="page-sub">
             {isAdmin
-              ? "Choose which addresses receive each alert group for an organization"
-              : `Addresses that receive each alert group for ${routing?.name || user?.orgName || "your organization"}`}
+              ? "Choose which addresses and phone numbers receive each alert group for an organization"
+              : `Addresses and phone numbers that receive each alert group for ${routing?.name || user?.orgName || "your organization"}`}
           </p>
         </div>
         {isAdmin && orgs.length > 0 && (
@@ -139,29 +224,48 @@ export default function AlertRouting() {
             <div>
               <h2 className="card-title">Recipients by alert group</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Alerts match the group for the tower owner and every ISP renting at the tower. Separate addresses with commas.
+                Alerts match the group for the tower owner and every ISP renting at the tower. Separate addresses and numbers with commas.
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Phone numbers default to Zambia (+260) — enter 097 123 4567. WhatsApp and SMS are interface-only for now; numbers stay in this browser.
               </p>
             </div>
           </div>
 
           <div className="divide-y divide-slate-100">
             {GROUPS.map((group) => (
-              <div
-                key={group.key}
-                className="px-5 py-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-              >
+              <div key={group.key} className="px-5 py-4 space-y-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-900">{group.label}</p>
                   <p className="text-xs text-slate-500 mt-0.5">{group.hint}</p>
                 </div>
-                <input
-                  type="text"
-                  value={drafts[group.key]}
-                  onChange={setDraft(group.key)}
-                  placeholder="noc@company.com, ops@company.com"
-                  className={inputClass}
-                  aria-label={`${group.label} recipients`}
-                />
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <label className="block">
+                    <span className="block text-xs text-slate-500 mb-1">Email</span>
+                    <input
+                      type="text"
+                      value={drafts[group.key]}
+                      onChange={setDraft(group.key)}
+                      placeholder="noc@company.com"
+                      className={fieldClass}
+                      aria-label={`${group.label} email recipients`}
+                    />
+                  </label>
+                  {PHONE_CHANNELS.map((channel) => (
+                    <label key={channel.key} className="block">
+                      <span className="block text-xs text-slate-500 mb-1">{channel.label}</span>
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        value={phoneDrafts[channel.key][group.key]}
+                        onChange={setPhoneDraft(channel.key, group.key)}
+                        placeholder="097 123 4567"
+                        className={fieldClass}
+                        aria-label={`${group.label} ${channel.label} numbers`}
+                      />
+                    </label>
+                  ))}
+                </div>
               </div>
             ))}
           </div>

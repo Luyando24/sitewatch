@@ -3,6 +3,7 @@ const db = require("../db");
 const cache = require("../cache");
 const screens = require("../screens");
 const { requireAuth, canAccessSite, platformOrgId } = require("../auth");
+const rbac = require("../lib/rbac");
 const router = express.Router();
 
 const TOWER_TYPES = ["macro", "micro", "small", "rooftop", "pole"];
@@ -354,9 +355,12 @@ router.get("/:id", requireAuth, async (req, res) => {
       .order("timestamp", { ascending: false })
       .limit(200);
 
-    // Build snapshot object: latest value per category/metric
+    // Build snapshot object: latest value per category/metric. Roles scoped to
+    // some reading categories never receive the others, even here.
     const snapshot = {};
+    const categoryScoped = !rbac.hasAllCategories(req.auth);
     (readings || []).forEach((r) => {
+      if (categoryScoped && !req.auth.categories.includes(r.category)) return;
       const catKey = r.category;
       if (!snapshot[catKey]) snapshot[catKey] = {};
       if (!snapshot[catKey][r.metric]) {
