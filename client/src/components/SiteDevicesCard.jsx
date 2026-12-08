@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 
 const API_ORIGIN = import.meta.env.VITE_API_URL || "";
@@ -98,6 +98,8 @@ export default function SiteDevicesCard({ siteId }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(null);
   const [issued, setIssued] = useState(null);
+  const [seedKeys, setSeedKeys] = useState([]);
+  const [copiedKey, setCopiedKey] = useState(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -135,6 +137,39 @@ export default function SiteDevicesCard({ siteId }) {
   }, [siteId]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Keys belong to the tower on screen; drop them when the tower changes.
+  useEffect(() => {
+    setSeedKeys([]);
+    setIssued(null);
+    setOpenId(null);
+  }, [siteId]);
+
+  const seedDevices = useCallback(async () => {
+    setBusy("seed");
+    setError(null);
+    try {
+      const result = await api.seedDevices(siteId);
+      setDevices(result.devices || []);
+      if (result.created?.length) {
+        setSeedKeys(result.created);
+        setCopiedKey(null);
+      }
+    } catch (err) {
+      setError(err.message || "Could not seed sensor devices");
+    } finally {
+      setBusy(null);
+    }
+  }, [siteId]);
+
+  // A tower with no hardware nodes gets the full sensor set on first visit so
+  // the Devices tab is never empty. The server skips names that already exist.
+  const autoSeededFor = useRef(null);
+  useEffect(() => {
+    if (loading || autoSeededFor.current === siteId) return;
+    autoSeededFor.current = siteId;
+    if (!error && devices.length === 0) seedDevices();
+  }, [loading, error, devices.length, seedDevices, siteId]);
 
   // Advance "last report" and the connectivity badge without hitting the API.
   useEffect(() => {
@@ -317,6 +352,26 @@ export default function SiteDevicesCard({ siteId }) {
     }
   };
 
+  const copySeedKey = async (key) => {
+    try {
+      await navigator.clipboard.writeText(key);
+      setCopiedKey(key);
+    } catch {
+      setError("Copy failed — select the key and copy it manually");
+    }
+  };
+
+  const copyAllSeedKeys = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        seedKeys.map(({ device, api_key }) => `${device.name}: ${api_key}`).join("\n")
+      );
+      setCopiedKey("all");
+    } catch {
+      setError("Copy failed — select the keys and copy them manually");
+    }
+  };
+
   return (
     <div className="card">
       <div className="card-header">
@@ -326,6 +381,14 @@ export default function SiteDevicesCard({ siteId }) {
         </div>
         <div className="flex items-center gap-3 flex-shrink-0">
           <span className="text-xs text-slate-500 tabular-nums">{devices.length}</span>
+          <button
+            type="button"
+            onClick={seedDevices}
+            disabled={busy === "seed" || loading}
+            className="text-xs text-slate-500 hover:text-slate-800 disabled:opacity-50"
+          >
+            {busy === "seed" ? "Seeding…" : "Seed sensors"}
+          </button>
           <button
             type="button"
             onClick={() => load(true)}
@@ -359,10 +422,46 @@ export default function SiteDevicesCard({ siteId }) {
           </div>
         )}
 
+        {seedKeys.length > 0 && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-xs font-medium text-slate-800">
+                {seedKeys.length} sensor device{seedKeys.length === 1 ? "" : "s"} added — copy each key into its node now
+              </p>
+              <button type="button" onClick={copyAllSeedKeys} className="btn-secondary text-xs px-3 py-1.5 flex-shrink-0">
+                {copiedKey === "all" ? "Copied" : "Copy all"}
+              </button>
+            </div>
+            <ul className="max-h-56 overflow-y-auto divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+              {seedKeys.map(({ device, api_key }) => (
+                <li key={device.id} className="flex items-center gap-2 px-2.5 py-1.5">
+                  <span className="w-36 sm:w-44 flex-shrink-0 truncate text-[11px] text-slate-700">{device.name}</span>
+                  <code className="flex-1 min-w-0 truncate font-mono text-[11px] text-slate-800">{api_key}</code>
+                  <button
+                    type="button"
+                    onClick={() => copySeedKey(api_key)}
+                    className="flex-shrink-0 px-2 py-1 text-[11px] text-slate-500 hover:text-slate-800"
+                  >
+                    {copiedKey === api_key ? "Copied" : "Copy"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-slate-500">
+              Keys are shown once. If one is lost, rotate it from the device's Manage panel.
+            </p>
+            <button type="button" onClick={() => setSeedKeys([])} className="text-[11px] text-slate-500 hover:text-slate-800">
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {loading ? (
           <p className="text-xs text-slate-500">Loading devices...</p>
         ) : devices.length === 0 ? (
-          <p className="text-xs text-slate-500">No devices registered for this tower yet.</p>
+          <p className="text-xs text-slate-500">
+            {busy === "seed" ? "Seeding sensor devices…" : "No devices registered for this tower yet."}
+          </p>
         ) : (
           <div className="divide-y divide-slate-100 -mx-5 border-y border-slate-100">
             {devices.map((device) => {

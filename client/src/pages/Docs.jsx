@@ -196,10 +196,169 @@ function Table({ head, rows }) {
   );
 }
 
+// Models sometimes wrap a whole answer in a fenced block; unwrap that so it is
+// not rendered as a code sample.
+function normaliseReply(raw) {
+  const text = String(raw || "").trim();
+  const fenced = text.match(/^```[a-zA-Z0-9_-]*\n([\s\S]*?)\n?```$/);
+  return fenced ? fenced[1].trim() : text;
+}
+
+const INLINE_RE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+
+function renderInline(text) {
+  const nodes = [];
+  let last = 0;
+  let key = 0;
+  for (const match of text.matchAll(INLINE_RE)) {
+    if (match.index > last) nodes.push(text.slice(last, match.index));
+    const token = match[0];
+    if (token.startsWith("**")) {
+      nodes.push(<strong key={key++} className="font-semibold text-slate-900">{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith("`")) {
+      nodes.push(
+        <code key={key++} className="rounded border border-slate-200 bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-800">
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else {
+      const link = token.match(/^\[([^\]]+)\]\((https?:[^)]+)\)$/);
+      nodes.push(
+        <a
+          key={key++}
+          href={link[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2 text-slate-700 hover:text-slate-900"
+        >
+          {link[1]}
+        </a>
+      );
+    }
+    last = match.index + token.length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+// Minimal markdown for assistant replies: paragraphs, headings, bullet and
+// numbered lists, fenced code, plus inline bold, code and links.
+function Markdown({ text }) {
+  const blocks = [];
+  let paragraph = [];
+  let list = null;
+  let fence = null;
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    blocks.push({ type: "p", text: paragraph.join(" ") });
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (!list) return;
+    blocks.push({ type: "list", ordered: list.ordered, items: list.items });
+    list = null;
+  };
+  const flush = () => { flushParagraph(); flushList(); };
+
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trimEnd();
+
+    if (fence !== null) {
+      if (line.trim().startsWith("```")) {
+        blocks.push({ type: "code", text: fence.join("\n") });
+        fence = null;
+      } else {
+        fence.push(raw);
+      }
+      continue;
+    }
+    if (line.trim().startsWith("```")) { flush(); fence = []; continue; }
+    if (!line.trim()) { flushParagraph(); continue; }
+
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) { flush(); blocks.push({ type: "h", text: heading[1] }); continue; }
+
+    const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+    if (ordered || bullet) {
+      flushParagraph();
+      if (!list || list.ordered !== Boolean(ordered)) {
+        flushList();
+        list = { ordered: Boolean(ordered), items: [] };
+      }
+      list.items.push(ordered ? ordered[1] : bullet[1]);
+      continue;
+    }
+
+    flushList();
+    paragraph.push(line.trim());
+  }
+  if (fence !== null) blocks.push({ type: "code", text: fence.join("\n") });
+  flush();
+
+  if (!blocks.length) return null;
+
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, i) => {
+        if (block.type === "p") return <p key={i}>{renderInline(block.text)}</p>;
+        if (block.type === "h") {
+          return <p key={i} className="font-semibold text-slate-900">{renderInline(block.text)}</p>;
+        }
+        if (block.type === "code") {
+          return (
+            <pre key={i} className="overflow-x-auto rounded-md border border-slate-200 bg-slate-100 px-2 py-1.5 font-mono text-[11px] leading-relaxed text-slate-800">
+              {block.text}
+            </pre>
+          );
+        }
+        const Tag = block.ordered ? "ol" : "ul";
+        return (
+          <Tag key={i} className={`${block.ordered ? "list-decimal" : "list-disc"} space-y-1 pl-4 marker:text-slate-400`}>
+            {block.items.map((item, j) => (
+              <li key={j}>{renderInline(item)}</li>
+            ))}
+          </Tag>
+        );
+      })}
+    </div>
+  );
+}
+
+// Reveals the answer word by word so replies feel generated rather than pasted.
+function Typewriter({ text, onDone, onGrow }) {
+  const [end, setEnd] = useState(0);
+  const doneRef = useRef(onDone);
+  const growRef = useRef(onGrow);
+  doneRef.current = onDone;
+  growRef.current = onGrow;
+
+  useEffect(() => { setEnd(0); }, [text]);
+
+  useEffect(() => {
+    if (end >= text.length) {
+      doneRef.current?.();
+      return;
+    }
+    const match = text.slice(end).match(/^\s*\S+/);
+    const chunk = match ? match[0] : text.slice(end);
+    const sentenceEnd = /[.!?:]$/.test(chunk.trim());
+    const timer = setTimeout(() => {
+      setEnd((value) => Math.min(text.length, value + chunk.length));
+      growRef.current?.();
+    }, sentenceEnd ? 150 : 45);
+    return () => clearTimeout(timer);
+  }, [end, text]);
+
+  return <Markdown text={text.slice(0, end)} />;
+}
+
 function DocsChat({ getContext }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([
     {
+      id: "greeting",
       role: "assistant",
       content:
         "Ask about the API, device ingestion, roles or any module. I answer from this documentation first, then the web.",
@@ -209,10 +368,20 @@ function DocsChat({ getContext }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const endRef = useRef(null);
+  const bodyRef = useRef(null);
   const inputRef = useRef(null);
+  const typedRef = useRef(new Set());
+
+  const scrollEnd = (force = false) => {
+    const el = bodyRef.current;
+    if (!el) return;
+    if (!force && el.scrollHeight - el.scrollTop - el.clientHeight > 120) return;
+    el.scrollTop = el.scrollHeight;
+  };
 
   useEffect(() => {
     if (!open) return;
+    scrollEnd(true);
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     inputRef.current?.focus();
   }, [open, messages, busy]);
@@ -234,14 +403,21 @@ function DocsChat({ getContext }) {
     const history = messages
       .filter((m) => m.role === "user" || m.role === "assistant")
       .map((m) => ({ role: m.role, content: m.content }));
-    setMessages((prev) => [...prev, { role: "user", content: text }]);
+    const userId = `u-${Date.now().toString(36)}`;
+    setMessages((prev) => [...prev, { id: userId, role: "user", content: text }]);
     setInput("");
     setBusy(true);
     try {
       const res = await api.docsChat({ message: text, history, context: getContext() });
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: res.reply, references: res.references || [] },
+        {
+          id: `a-${Date.now().toString(36)}`,
+          role: "assistant",
+          content: normaliseReply(res.reply),
+          references: res.references || [],
+          animate: true,
+        },
       ]);
     } catch (err) {
       setError(err.message || "The assistant is unavailable right now.");
@@ -270,8 +446,7 @@ function DocsChat({ getContext }) {
         <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm h-[70vh] max-h-[560px] bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
           <header className="flex items-start justify-between gap-3 px-4 py-3 border-b border-slate-200">
             <div>
-              <p className="text-sm font-semibold text-slate-900">Docs assistant</p>
-              <p className="text-[11px] text-slate-500">Answers from this page first, then the web</p>
+              <p className="text-sm font-semibold text-slate-900">SiteWatch Assistant</p>
             </div>
             <button
               type="button"
@@ -285,17 +460,27 @@ function DocsChat({ getContext }) {
             </button>
           </header>
 
-          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
-            {messages.map((m, i) => (
-              <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
+          <div ref={bodyRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+            {messages.map((m) => (
+              <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
                 <div
-                  className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                  className={`max-w-[88%] min-w-0 rounded-2xl px-3 py-2 text-xs leading-relaxed ${
                     m.role === "user"
-                      ? "bg-slate-900 text-white rounded-br-md"
+                      ? "bg-slate-900 text-white rounded-br-md whitespace-pre-wrap break-words"
                       : "bg-slate-50 text-slate-700 border border-slate-200 rounded-bl-md"
                   }`}
                 >
-                  {m.content}
+                  {m.role === "user" ? (
+                    m.content
+                  ) : m.animate && !typedRef.current.has(m.id) ? (
+                    <Typewriter
+                      text={m.content}
+                      onDone={() => typedRef.current.add(m.id)}
+                      onGrow={() => scrollEnd()}
+                    />
+                  ) : (
+                    <Markdown text={m.content} />
+                  )}
                   {m.references?.length > 0 && (
                     <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
                       <p className="text-[10px] font-medium text-slate-500">Web references</p>
@@ -318,8 +503,10 @@ function DocsChat({ getContext }) {
 
             {busy && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-bl-md bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-500">
-                  Thinking…
+                <div className="flex items-center gap-1 rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <span className="h-1 w-1 animate-pulse rounded-full bg-slate-400" />
+                  <span className="h-1 w-1 animate-pulse rounded-full bg-slate-400 [animation-delay:150ms]" />
+                  <span className="h-1 w-1 animate-pulse rounded-full bg-slate-400 [animation-delay:300ms]" />
                 </div>
               </div>
             )}

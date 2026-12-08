@@ -137,6 +137,7 @@ export const api = {
   // Hardware devices (per tower)
   getDevices: (siteId)      => request(`/api/devices?site_id=${encodeURIComponent(siteId)}`),
   createDevice: (body)      => request("/api/devices", { method: "POST", body: JSON.stringify(body) }),
+  seedDevices: (siteId)     => request("/api/devices/seed", { method: "POST", body: JSON.stringify({ site_id: siteId }) }),
   updateDevice: (id, body)  => request(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   rotateDeviceKey: (id)     => request(`/api/devices/${encodeURIComponent(id)}/rotate`, { method: "POST" }),
 };

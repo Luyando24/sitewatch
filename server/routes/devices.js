@@ -15,6 +15,22 @@ const router = express.Router();
 const PLATFORM_MANAGERS = ["admin", "super_admin"];
 const DEVICE_COLUMNS = "id, site_id, name, key_prefix, active, last_seen_at, created_at";
 
+// One hardware node per sensor in the tower catalog. Seeding is idempotent, so
+// a tower always converges on the full set without duplicating existing names.
+const SENSOR_NAMES = [
+  "Grid voltage",
+  "Diesel level",
+  "Generator runtime",
+  "Temperature",
+  "Humidity",
+  "Rainfall",
+  "Water level",
+  "Smoke",
+  "Door",
+  "Motion",
+  "Intrusion",
+].map((label) => `${label} sensor`);
+
 const cleanText = (value) => (typeof value === "string" ? value.trim() : "");
 
 function missingTable(error) {
@@ -110,6 +126,74 @@ router.post("/", requireAuth, async (req, res) => {
     }
 
     res.status(201).json({ device: publicDevice(data), api_key: generated.key });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/devices/seed — register one device per tower sensor, skipping names
+// that already exist. Each newly created key is returned once.
+router.post("/seed", requireAuth, async (req, res) => {
+  try {
+    const siteId = cleanText(req.body?.site_id);
+    if (!siteId) return res.status(400).json({ error: "site_id is required" });
+    if (!(await canManageDevices(req.auth, siteId))) {
+      return res.status(403).json({ error: "You cannot manage devices for this tower" });
+    }
+
+    const { data: existing, error: readError } = await db
+      .from("devices")
+      .select("name")
+      .eq("site_id", siteId);
+    if (readError) {
+      return missingTable(readError) ? tableMissingResponse(res) : res.status(500).json({ error: readError.message });
+    }
+
+    const have = new Set((existing || []).map((d) => String(d.name).trim().toLowerCase()));
+    const missing = SENSOR_NAMES.filter((name) => !have.has(name.toLowerCase()));
+
+    let created = [];
+    if (missing.length) {
+      const generated = missing.map((name) => ({ name, ...newKey() }));
+      const { data, error } = await db
+        .from("devices")
+        .insert(
+          generated.map((g) => ({
+            site_id: siteId,
+            name: g.name,
+            key_hash: g.hash,
+            key_prefix: g.prefix,
+            created_by: req.auth.email || null,
+          }))
+        )
+        .select(DEVICE_COLUMNS);
+
+      if (error) {
+        if (error.code === "23503") return res.status(404).json({ error: "Site not found" });
+        return missingTable(error) ? tableMissingResponse(res) : res.status(500).json({ error: error.message });
+      }
+
+      const keyByName = new Map(generated.map((g) => [g.name, g.key]));
+      created = (data || []).map((row) => ({
+        device: publicDevice(row),
+        api_key: keyByName.get(row.name),
+      }));
+    }
+
+    const { data, error } = await db
+      .from("devices")
+      .select(DEVICE_COLUMNS)
+      .eq("site_id", siteId)
+      .order("created_at", { ascending: true });
+    if (error) {
+      return missingTable(error) ? tableMissingResponse(res) : res.status(500).json({ error: error.message });
+    }
+
+    res.status(missing.length ? 201 : 200).json({
+      created,
+      skipped: SENSOR_NAMES.length - missing.length,
+      devices: (data || []).map(publicDevice),
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
