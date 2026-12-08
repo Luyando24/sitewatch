@@ -6,7 +6,7 @@ const express = require("express");
 const db = require("../db");
 const cache = require("../cache");
 const { checkThresholds } = require("../alerts");
-const { emitToSite } = require("../broadcast");
+const { emitToSite, emitToSiteCategory } = require("../broadcast");
 const { authenticateToken, canAccessSite } = require("../auth");
 const settings = require("../lib/settings");
 const router = express.Router();
@@ -78,7 +78,7 @@ async function handleSingleInjection(io, siteId, category, metric, value) {
 
   // Push live reading to WebSocket clients
   if (io) {
-    emitToSite(io, siteId, "reading", { siteId, category, metric, value: parseFloat(value), unit: "manual", timestamp });
+    emitToSiteCategory(io, siteId, category, "reading", { siteId, category, metric, value: parseFloat(value), unit: "manual", timestamp });
   }
 
   // Update site status. Generator is tied to grid: running on any of grid,

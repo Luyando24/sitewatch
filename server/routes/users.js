@@ -1,7 +1,8 @@
 /**
  * /api/users — organization-scoped user and role management.
  *
- * Authorization (server-enforced, roles from app_metadata):
+ * Authorization (server-enforced, roles from app_metadata, catalog from
+ * server/lib/rbac.js):
  *   super_admin          : every user; may modify platform administrators
  *   admin                : every user; may not modify platform administrators
  *   org_admin/vendor/isp : only users of their own organization
@@ -12,11 +13,10 @@ const express = require("express");
 const db = require("../db");
 const { requireAuth } = require("../auth");
 const { createAccount } = require("../lib/accounts");
-const { isValidOrgRole } = require("../lib/org-roles");
+const { isValidOrgRole, rolesForOrgType } = require("../lib/org-roles");
 
 const router = express.Router();
 
-const MANAGER_ROLES = ["super_admin", "admin", "org_admin", "vendor", "isp"];
 const PROTECTED_ROLES = ["super_admin", "operator"];
 const BAN_DURATION = "876000h"; // ~100 years; "none" lifts the ban
 
@@ -56,13 +56,23 @@ async function listAllUsers() {
 }
 
 router.use(requireAuth, (req, res, next) => {
-  if (!MANAGER_ROLES.includes(req.auth.role)) {
+  if (!req.auth.capabilities?.manageUsers) {
     return res.status(403).json({ error: "User management requires an administrator role" });
   }
   if (!isPlatformManager(req.auth) && !req.auth.orgId) {
     return res.status(403).json({ error: "This account is not attached to an organization" });
   }
   next();
+});
+
+// GET /api/users/roles — roles a manager can assign, grouped by org type.
+// The client uses the same catalog, but this keeps the API self-describing.
+router.get("/roles", (req, res) => {
+  res.json({
+    platform: rolesForOrgType("platform"),
+    vendor: rolesForOrgType("vendor"),
+    isp: rolesForOrgType("isp"),
+  });
 });
 
 // GET /api/users — users visible to the caller
@@ -139,6 +149,15 @@ router.patch("/:id", async (req, res) => {
     const target = data.user;
     const meta = target.app_metadata || {};
     const targetRole = meta.role || (Array.isArray(meta.roles) ? meta.roles[0] : null) || "operator";
+    let targetOrgType = meta.org_type || null;
+    if (!targetOrgType && meta.org_id) {
+      const { data: org } = await db
+        .from("organizations")
+        .select("type")
+        .eq("id", meta.org_id)
+        .maybeSingle();
+      targetOrgType = org?.type || null;
+    }
 
     if (target.id === req.auth.user.id) {
       return res.status(400).json({ error: "You cannot change your own access" });
@@ -158,7 +177,7 @@ router.patch("/:id", async (req, res) => {
       if (!req.auth.orgId || meta.org_id !== req.auth.orgId) {
         return res.status(403).json({ error: "You can only manage users in your organization" });
       }
-      if (!["vendor", "isp", "org_admin"].includes(targetRole)) {
+      if (!isValidOrgRole(targetOrgType, targetRole)) {
         return res.status(403).json({ error: "You cannot modify this account" });
       }
     }
@@ -182,7 +201,7 @@ router.patch("/:id", async (req, res) => {
     }
 
     if (req.body?.role !== undefined && req.body.role !== targetRole) {
-      if (!isValidOrgRole(meta.org_type, req.body.role)) {
+      if (!isValidOrgRole(targetOrgType, req.body.role)) {
         return res.status(400).json({ error: `The ${req.body.role} role is not valid for this organization` });
       }
       updates.app_metadata = { ...(updates.app_metadata || meta), role: req.body.role };

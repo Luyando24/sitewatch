@@ -1,7 +1,7 @@
 const express = require("express");
 const cache = require("../cache");
 const screens = require("../screens");
-const { requireAuth, canAccessSite } = require("../auth");
+const { requireAuth, requireModule, canAccessSite } = require("../auth");
 
 const router = express.Router();
 
@@ -10,7 +10,7 @@ function isFresh(value) {
 }
 
 // GET /api/overview — one payload for the Overview screen
-router.get("/overview", requireAuth, async (req, res) => {
+router.get("/overview", requireAuth, requireModule("overview"), async (req, res) => {
   try {
     const key = `overview|${cache.scopeKey(req.auth)}`;
     if (isFresh(req.query.fresh)) cache.invalidate(key);
@@ -24,7 +24,7 @@ router.get("/overview", requireAuth, async (req, res) => {
 });
 
 // GET /api/environment/:siteId — one payload for the Environment screen
-router.get("/environment/:siteId", requireAuth, async (req, res) => {
+router.get("/environment/:siteId", requireAuth, requireModule("environment"), async (req, res) => {
   try {
     const { siteId } = req.params;
     if (!canAccessSite(req.auth, siteId)) return res.status(403).json({ error: "Forbidden" });

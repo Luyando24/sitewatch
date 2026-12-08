@@ -1,0 +1,303 @@
+{
+  "version": 1,
+  "modules": [
+    "overview",
+    "sites",
+    "power",
+    "fuel",
+    "security",
+    "cctv",
+    "environment",
+    "intelligence",
+    "commercial",
+    "reports",
+    "users",
+    "alertRouting",
+    "organizations",
+    "system",
+    "controlCenter",
+    "demo"
+  ],
+  "categories": ["power", "fuel", "environment", "security"],
+  "roles": {
+    "super_admin": {
+      "label": "Platform Owner",
+      "description": "Full control of every organization, tower, module and setting on the platform",
+      "rank": 0,
+      "scope": "all",
+      "assignableTo": [],
+      "protected": true,
+      "modules": ["all"],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": true,
+        "manageDevices": true,
+        "manageSites": true,
+        "acknowledgeAlerts": true,
+        "viewRevenue": true,
+        "useAssistant": true,
+        "manageAlertRouting": true,
+        "platformAdmin": true
+      }
+    },
+    "admin": {
+      "label": "Administrator",
+      "description": "Platform administrator: every module, organization and tower in the platform organization",
+      "rank": 10,
+      "scope": "platform",
+      "assignableTo": ["platform"],
+      "protected": false,
+      "modules": ["all"],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": true,
+        "manageDevices": true,
+        "manageSites": true,
+        "acknowledgeAlerts": true,
+        "viewRevenue": true,
+        "useAssistant": true,
+        "manageAlertRouting": true,
+        "platformAdmin": true
+      }
+    },
+    "vendor": {
+      "label": "Tower Operator",
+      "description": "Runs the towers the vendor organization owns: monitoring, devices, tenants and its own staff",
+      "rank": 20,
+      "scope": "org",
+      "assignableTo": ["vendor"],
+      "protected": false,
+      "modules": [
+        "overview",
+        "sites",
+        "power",
+        "fuel",
+        "security",
+        "cctv",
+        "environment",
+        "intelligence",
+        "commercial",
+        "reports",
+        "users",
+        "alertRouting"
+      ],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": true,
+        "manageDevices": true,
+        "manageSites": true,
+        "acknowledgeAlerts": true,
+        "viewRevenue": true,
+        "useAssistant": true,
+        "manageAlertRouting": true,
+        "platformAdmin": false
+      }
+    },
+    "isp": {
+      "label": "ISP Operator",
+      "description": "Runs the tenancies an ISP rents: monitoring, commercial and its own staff. Hardware stays with the tower owner",
+      "rank": 20,
+      "scope": "org",
+      "assignableTo": ["isp"],
+      "protected": false,
+      "modules": [
+        "overview",
+        "sites",
+        "power",
+        "fuel",
+        "security",
+        "cctv",
+        "environment",
+        "intelligence",
+        "commercial",
+        "reports",
+        "users",
+        "alertRouting"
+      ],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": true,
+        "manageDevices": false,
+        "manageSites": true,
+        "acknowledgeAlerts": true,
+        "viewRevenue": true,
+        "useAssistant": true,
+        "manageAlertRouting": true,
+        "platformAdmin": false
+      }
+    },
+    "org_admin": {
+      "label": "Organization Admin",
+      "description": "Manages an organization's towers, devices, staff and alert routing, scoped to the organization type",
+      "rank": 20,
+      "scope": "org",
+      "assignableTo": ["vendor", "isp"],
+      "protected": false,
+      "modules": [
+        "overview",
+        "sites",
+        "power",
+        "fuel",
+        "security",
+        "cctv",
+        "environment",
+        "intelligence",
+        "commercial",
+        "reports",
+        "users",
+        "alertRouting"
+      ],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": true,
+        "manageDevices": true,
+        "manageSites": true,
+        "acknowledgeAlerts": true,
+        "viewRevenue": true,
+        "useAssistant": true,
+        "manageAlertRouting": true,
+        "platformAdmin": false
+      }
+    },
+    "noc": {
+      "label": "NOC Operator",
+      "description": "Watches every monitoring channel, acknowledges alerts and uses the assistant. No tenant, billing or staff access",
+      "rank": 30,
+      "scope": "org",
+      "assignableTo": ["platform", "vendor", "isp"],
+      "protected": false,
+      "modules": [
+        "overview",
+        "sites",
+        "power",
+        "fuel",
+        "security",
+        "cctv",
+        "environment",
+        "intelligence",
+        "reports"
+      ],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": false,
+        "manageDevices": false,
+        "manageSites": false,
+        "acknowledgeAlerts": true,
+        "viewRevenue": false,
+        "useAssistant": true,
+        "manageAlertRouting": false,
+        "platformAdmin": false
+      }
+    },
+    "field_tech": {
+      "label": "Field Technician",
+      "description": "Maintains power, fuel and environment hardware on site-owned towers and acknowledges the alerts they work",
+      "rank": 30,
+      "scope": "org",
+      "assignableTo": ["platform", "vendor", "isp"],
+      "protected": false,
+      "modules": ["overview", "sites", "power", "fuel", "environment"],
+      "categories": ["power", "fuel", "environment"],
+      "capabilities": {
+        "manageUsers": false,
+        "manageDevices": true,
+        "manageSites": false,
+        "acknowledgeAlerts": true,
+        "viewRevenue": false,
+        "useAssistant": false,
+        "manageAlertRouting": false,
+        "platformAdmin": false
+      }
+    },
+    "security_analyst": {
+      "label": "Security Analyst",
+      "description": "Watches intrusion, CCTV and site access, acknowledges security alerts and nothing else",
+      "rank": 30,
+      "scope": "org",
+      "assignableTo": ["platform", "vendor", "isp"],
+      "protected": false,
+      "modules": ["overview", "sites", "security", "cctv"],
+      "categories": ["security"],
+      "capabilities": {
+        "manageUsers": false,
+        "manageDevices": false,
+        "manageSites": false,
+        "acknowledgeAlerts": true,
+        "viewRevenue": false,
+        "useAssistant": false,
+        "manageAlertRouting": false,
+        "platformAdmin": false
+      }
+    },
+    "commercial_analyst": {
+      "label": "Commercial Analyst",
+      "description": "Reads tenancies, utilization, revenue and reports, with no control over operations or hardware",
+      "rank": 30,
+      "scope": "org",
+      "assignableTo": ["platform", "vendor", "isp"],
+      "protected": false,
+      "modules": ["overview", "sites", "commercial", "reports"],
+      "categories": [],
+      "capabilities": {
+        "manageUsers": false,
+        "manageDevices": false,
+        "manageSites": false,
+        "acknowledgeAlerts": false,
+        "viewRevenue": true,
+        "useAssistant": false,
+        "manageAlertRouting": false,
+        "platformAdmin": false
+      }
+    },
+    "viewer": {
+      "label": "Viewer",
+      "description": "Read-only access to the overview, tower list and reports. Cannot change, acknowledge or manage anything",
+      "rank": 40,
+      "scope": "org",
+      "assignableTo": ["platform", "vendor", "isp"],
+      "protected": false,
+      "modules": ["overview", "sites", "reports"],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": false,
+        "manageDevices": false,
+        "manageSites": false,
+        "acknowledgeAlerts": false,
+        "viewRevenue": false,
+        "useAssistant": false,
+        "manageAlertRouting": false,
+        "platformAdmin": false
+      }
+    },
+    "operator": {
+      "label": "Operator (legacy)",
+      "description": "Legacy platform operator: monitoring, commercial and reports on platform-owned towers",
+      "rank": 90,
+      "scope": "platform",
+      "assignableTo": [],
+      "protected": true,
+      "modules": [
+        "overview",
+        "sites",
+        "power",
+        "fuel",
+        "security",
+        "cctv",
+        "environment",
+        "commercial",
+        "reports"
+      ],
+      "categories": ["all"],
+      "capabilities": {
+        "manageUsers": false,
+        "manageDevices": false,
+        "manageSites": true,
+        "acknowledgeAlerts": true,
+        "viewRevenue": true,
+        "useAssistant": false,
+        "manageAlertRouting": false,
+        "platformAdmin": false
+      }
+    }
+  }
+}

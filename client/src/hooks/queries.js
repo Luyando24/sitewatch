@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 
 // One key map so socket handlers invalidate exactly what a screen reads.
 export const qk = {
@@ -39,9 +40,13 @@ export function useEnvironmentQuery(siteId) {
 // Deterministic part is cheap; the AI pass is cached server-side per telemetry
 // fingerprint, so a longer client staleness never hides a changed report.
 export function usePredictiveQuery() {
+  const { hasModule } = useAuth();
   return useQuery({
     queryKey: qk.predictive,
     queryFn: () => api.getPredictive(),
     staleTime: 10 * 60 * 1000,
+    // The endpoint accepts report readers and field roles; asking without
+    // either would only produce a 403.
+    enabled: hasModule("reports") || hasModule("power"),
   });
 }

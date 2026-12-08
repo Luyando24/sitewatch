@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import useScopedSites from "../hooks/useScopedSites";
 import { alertLabel, tidyMessage } from "../lib/labels";
+import { useAuth } from "../context/AuthContext";
 
 // Placeholder CCTV feed tiles
 function CCTVTile({ siteId, channel }) {
@@ -31,6 +32,7 @@ export default function Security() {
   const [intrusionEvents, setIntrusionEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const { on } = useSocket();
+  const { can } = useAuth();
   const { siteIds, siteOptions } = useScopedSites();
   const siteIdsKey = siteIds.join(",");
 
@@ -140,8 +142,12 @@ export default function Security() {
                       <p className="text-xs text-slate-500 mt-1 tabular-nums">{new Date(a.triggered_at).toLocaleString()}</p>
                     </div>
                     <div className="flex items-center gap-3 flex-shrink-0">
-                      <button onClick={() => acknowledgeAlert(a.id)} className="text-xs text-slate-500 hover:text-slate-900">Acknowledge</button>
-                      <button onClick={() => resolveAlert(a.id)} className="text-xs font-medium text-slate-800 hover:text-slate-950">Resolve</button>
+                      {can("acknowledgeAlerts") && (
+                        <>
+                          <button onClick={() => acknowledgeAlert(a.id)} className="text-xs text-slate-500 hover:text-slate-900">Acknowledge</button>
+                          <button onClick={() => resolveAlert(a.id)} className="text-xs font-medium text-slate-800 hover:text-slate-950">Resolve</button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

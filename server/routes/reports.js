@@ -2,7 +2,7 @@ const express = require("express");
 const db = require("../db");
 const cache = require("../cache");
 const screens = require("../screens");
-const { requireAuth } = require("../auth");
+const { requireAuth, requireModule } = require("../auth");
 const predictive = require("../predictive");
 const router = express.Router();
 
@@ -18,7 +18,7 @@ async function scopedSites(auth, cols) {
 }
 
 // GET /api/reports/sla — SLA compliance report
-router.get("/sla", requireAuth, async (req, res) => {
+router.get("/sla", requireAuth, requireModule("reports"), async (req, res) => {
   try {
     const { from, to } = req.query;
     const since = from || new Date(Date.now() - 30 * 86400000).toISOString();
@@ -66,7 +66,7 @@ router.get("/sla", requireAuth, async (req, res) => {
 });
 
 // GET /api/reports/sla/csv — export SLA as CSV
-router.get("/sla/csv", requireAuth, async (req, res) => {
+router.get("/sla/csv", requireAuth, requireModule("reports"), async (req, res) => {
   try {
     const { from, to } = req.query;
     const since = from || new Date(Date.now() - 30 * 86400000).toISOString();
@@ -110,7 +110,7 @@ router.get("/sla/csv", requireAuth, async (req, res) => {
 });
 
 // GET /api/reports/executive — portfolio KPIs
-router.get("/executive", requireAuth, async (req, res) => {
+router.get("/executive", requireAuth, requireModule("reports"), async (req, res) => {
   try {
     const key = `exec|${cache.scopeKey(req.auth)}`;
     if (["1", "true", "yes"].includes(String(req.query.fresh || "").toLowerCase())) {
@@ -128,7 +128,7 @@ router.get("/executive", requireAuth, async (req, res) => {
 // Deterministic projections are always computed; AI plans and reference
 // guidance are added when Groq / Exa are configured. `?refresh=1` bypasses the
 // report and AI caches (used by the manual refresh action).
-router.get("/predictive", requireAuth, async (req, res) => {
+router.get("/predictive", requireAuth, requireModule("reports", "power"), async (req, res) => {
   try {
     const flag = (name) =>
       ["1", "true", "yes"].includes(String(req.query[name] || "").toLowerCase());

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { alertLabel, tidyMessage } from "../lib/labels";
+import { useAuth } from "../context/AuthContext";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell,
@@ -19,6 +20,7 @@ function windowLabel(hours) {
 }
 
 export default function Reports() {
+  const { can } = useAuth();
   const [sla, setSla] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [predictive, setPredictive] = useState([]);
@@ -268,7 +270,7 @@ export default function Reports() {
                       )}
                     </td>
                     <td>
-                      {!a.acknowledged && !a.resolved_at && (
+                      {!a.acknowledged && !a.resolved_at && can("acknowledgeAlerts") && (
                         <button onClick={() => acknowledgeAlert(a.id)} className="text-xs text-slate-500 hover:text-slate-900 hover:underline underline-offset-4">
                           Acknowledge
                         </button>

@@ -2,9 +2,10 @@
  * /api/devices — hardware credentials for a tower.
  *
  * A device is an Arduino / ESP32 node that posts readings with its own key. Keys
- * are returned once on create/rotate and stored hashed. Only the tower operator
- * (owning vendor or org_admin) and platform administrators may manage devices;
- * ISP tenants that merely rent the tower cannot.
+ * are returned once on create/rotate and stored hashed. Roles with the
+ * manageDevices capability (tower operators, org admins and field technicians)
+ * may manage devices on towers their organization owns; platform administrators
+ * may manage any tower. ISP tenants that merely rent the tower cannot.
  */
 const express = require("express");
 const db = require("../db");
@@ -51,8 +52,9 @@ function tableMissingResponse(res) {
 
 async function canManageDevices(auth, siteId) {
   if (!canAccessSite(auth, siteId)) return false;
+  if (!auth.capabilities?.manageDevices) return false;
   if (PLATFORM_MANAGERS.includes(auth.role)) return true;
-  if (!["vendor", "org_admin"].includes(auth.role) || !auth.orgId) return false;
+  if (!auth.orgId) return false;
   const { data } = await db
     .from("sites")
     .select("owner_org_id")

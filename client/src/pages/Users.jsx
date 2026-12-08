@@ -1,27 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-
-const ROLE_LABELS = {
-  super_admin: "Platform Owner",
-  admin: "Administrator",
-  vendor: "Tower Operator",
-  isp: "ISP Operator",
-  org_admin: "Organization Admin",
-  operator: "Operator",
-};
+import { ROLE_LABELS, ROLE_DESCRIPTIONS, rolesForOrgType } from "../lib/roles";
 
 const ORG_TYPE_LABELS = {
   platform: "platform",
   vendor: "vendor",
   isp: "ISP",
 };
-
-function rolesForOrgType(type) {
-  if (type === "platform") return ["admin"];
-  if (type === "isp") return ["isp", "org_admin"];
-  return ["vendor", "org_admin"];
-}
 
 const fmtDate = (value) =>
   value
@@ -421,6 +407,11 @@ export default function Users() {
                     <option value="">Select organization first</option>
                   )}
                 </select>
+                {newRole && ROLE_DESCRIPTIONS[newRole] && (
+                  <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                    {ROLE_DESCRIPTIONS[newRole]}
+                  </p>
+                )}
               </div>
 
               <div>

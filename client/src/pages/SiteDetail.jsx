@@ -62,7 +62,7 @@ function FuelGauge({ level }) {
 export default function SiteDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user, can, hasModule } = useAuth();
   const [site, setSite] = useState(null);
   const [tempSeries, setTempSeries] = useState([]);
   const [uptime, setUptime] = useState(null);
@@ -196,12 +196,13 @@ export default function SiteDetail() {
 
   const powerSource = live["power:power_source"];
   const powerLabel = SOURCE_LABEL[powerSource] || "Unknown";
+  const isPlatformManager = user?.role === "admin" || user?.role === "super_admin";
   const canManageDevices =
-    isAdmin ||
-    (["vendor", "org_admin"].includes(user?.role) &&
-      Boolean(user?.orgId) &&
-      user.orgId === site.owner_org_id);
+    can("manageDevices") &&
+    (isPlatformManager ||
+      (Boolean(user?.orgId) && user.orgId === site.owner_org_id));
   const isPlatformOwner = user?.role === "super_admin";
+  const canEditTower = can("manageSites");
 
   return (
     <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
@@ -219,9 +220,11 @@ export default function SiteDetail() {
             {site.address && <p className="text-xs text-slate-500 mt-1">{site.address}</p>}
           </div>
           <div className="flex items-center gap-4 self-start sm:self-auto">
-            <button onClick={() => setEditing(true)} className="btn-secondary text-xs px-3 py-1.5">
-              Edit tower
-            </button>
+            {canEditTower && (
+              <button onClick={() => setEditing(true)} className="btn-secondary text-xs px-3 py-1.5">
+                Edit tower
+              </button>
+            )}
             {isPlatformOwner && (
               <button
                 onClick={deleteTower}
@@ -287,24 +290,44 @@ export default function SiteDetail() {
       )}
 
       {/* Metric tiles */}
+      {(hasModule("power") || hasModule("environment")) && (
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-        <MetricTile label="Power source" value={powerLabel} unit="" />
-        <MetricTile label="Grid voltage" value={Number(live["power:grid_voltage"]) || 0} format={(n) => n.toFixed(0)} unit="V" status={live["power:grid_voltage"] < 210 ? "warn" : ""} />
-        <MetricTile label="Temperature" value={Number(live["environment:temperature"]) || 0} unit="°C" status={live["environment:temperature"] > 45 ? "danger" : live["environment:temperature"] > 40 ? "warn" : ""} />
-        <MetricTile label="Humidity" value={Number(live["environment:humidity"]) || 0} format={(n) => n.toFixed(0)} unit="%" />
-        <MetricTile label="Water level" value={Number(live["environment:water_level"]) || 0} unit="cm" status={live["environment:water_level"] >= 30 ? "danger" : live["environment:water_level"] >= 15 ? "warn" : ""} />
-        <MetricTile label="Rainfall" value={Number(live["environment:rainfall"]) || 0} unit="mm/h" status={live["environment:rainfall"] >= 40 ? "danger" : live["environment:rainfall"] >= 20 ? "warn" : ""} />
+        {hasModule("power") && (
+          <>
+            <MetricTile label="Power source" value={powerLabel} unit="" />
+            <MetricTile label="Grid voltage" value={Number(live["power:grid_voltage"]) || 0} format={(n) => n.toFixed(0)} unit="V" status={live["power:grid_voltage"] < 210 ? "warn" : ""} />
+          </>
+        )}
+        {hasModule("environment") && (
+          <>
+            <MetricTile label="Temperature" value={Number(live["environment:temperature"]) || 0} unit="°C" status={live["environment:temperature"] > 45 ? "danger" : live["environment:temperature"] > 40 ? "warn" : ""} />
+            <MetricTile label="Humidity" value={Number(live["environment:humidity"]) || 0} format={(n) => n.toFixed(0)} unit="%" />
+            <MetricTile label="Water level" value={Number(live["environment:water_level"]) || 0} unit="cm" status={live["environment:water_level"] >= 30 ? "danger" : live["environment:water_level"] >= 15 ? "warn" : ""} />
+            <MetricTile label="Rainfall" value={Number(live["environment:rainfall"]) || 0} unit="mm/h" status={live["environment:rainfall"] >= 40 ? "danger" : live["environment:rainfall"] >= 20 ? "warn" : ""} />
+          </>
+        )}
       </div>
+      )}
 
+      {(hasModule("fuel") || hasModule("environment")) && (
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <FuelGauge level={live["fuel:diesel_level"]} />
-        <MetricTile label="Generator runtime" value={Number(live["fuel:generator_runtime"]) || 0} unit="h" status={live["fuel:generator_runtime"] > 200 ? "warn" : ""} />
-        <MetricTile label="Door" value={live["environment:door_open"] ? "Open" : "Closed"} unit="" status={live["environment:door_open"] ? "warn" : ""} />
-        <MetricTile label="Motion" value={live["environment:motion"] ? "Detected" : "Clear"} unit="" status={live["environment:motion"] ? "warn" : ""} />
+        {hasModule("fuel") && (
+          <>
+            <FuelGauge level={live["fuel:diesel_level"]} />
+            <MetricTile label="Generator runtime" value={Number(live["fuel:generator_runtime"]) || 0} unit="h" status={live["fuel:generator_runtime"] > 200 ? "warn" : ""} />
+          </>
+        )}
+        {hasModule("environment") && (
+          <>
+            <MetricTile label="Door" value={live["environment:door_open"] ? "Open" : "Closed"} unit="" status={live["environment:door_open"] ? "warn" : ""} />
+            <MetricTile label="Motion" value={live["environment:motion"] ? "Detected" : "Clear"} unit="" status={live["environment:motion"] ? "warn" : ""} />
+          </>
+        )}
       </div>
+      )}
 
       {/* Temperature chart */}
-      {tempSeries.length > 0 && (
+      {hasModule("environment") && tempSeries.length > 0 && (
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Temperature · last 30 readings</h3>

@@ -9,6 +9,7 @@ COPY server/package*.json ./server/
 RUN npm install --prefix server --omit=dev
 
 COPY server ./server
+COPY shared ./shared
 
 EXPOSE 8080
 CMD ["node","server/index.js"]

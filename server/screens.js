@@ -5,8 +5,22 @@
  */
 const db = require("./db");
 const cache = require("./cache");
+const rbac = require("./lib/rbac");
 const { assessFlood, trendFrom } = require("./lib/flood");
 const { forecastsForSites } = require("./lib/weather");
+
+// Apply the caller's reading-category scope to a Supabase filter. Returns the
+// query unchanged for roles that may see every category.
+function scopeAlertTypes(query, auth) {
+  const types = rbac.alertTypesFor(auth);
+  if (!types) return query;
+  return query.in("type", types.length ? types : ["__none__"]);
+}
+
+function filterLatestByCategory(rows, auth) {
+  if (!Array.isArray(rows) || rbac.hasAllCategories(auth)) return rows;
+  return rows.filter((row) => auth?.categories?.includes(row.category));
+}
 
 async function loadSites(auth) {
   let query = db
@@ -21,11 +35,15 @@ async function loadSites(auth) {
   const { data: sites, error } = await query;
   if (error) throw new Error(error.message);
 
-  const { data: alertCounts } = await db
-    .from("alerts")
-    .select("site_id")
-    .is("resolved_at", null)
-    .eq("acknowledged", false);
+  const alertQuery = scopeAlertTypes(
+    db
+      .from("alerts")
+      .select("site_id")
+      .is("resolved_at", null)
+      .eq("acknowledged", false),
+    auth
+  );
+  const { data: alertCounts } = await alertQuery;
 
   const counts = {};
   (alertCounts || []).forEach((a) => {
@@ -40,26 +58,36 @@ async function loadSites(auth) {
 
 async function loadExecutive(auth, prefetchedSites) {
   const sites = prefetchedSites || (await loadSites(auth));
+  const includeRevenue = auth.capabilities?.viewRevenue !== false;
 
-  let alertsQuery = db
-    .from("alerts")
-    .select("severity")
-    .is("resolved_at", null)
-    .eq("acknowledged", false);
+  const alertsQuery = scopeAlertTypes(
+    db
+      .from("alerts")
+      .select("severity")
+      .is("resolved_at", null)
+      .eq("acknowledged", false),
+    auth
+  );
   if (auth.siteIds !== null) {
-    alertsQuery = alertsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
+    alertsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
   }
 
-  let tenantsQuery = db.from("tenants").select("site_id, monthly_revenue").eq("active", true);
-  if (auth.orgType === "isp") {
-    tenantsQuery = auth.orgId
-      ? tenantsQuery.eq("tenant_org_id", auth.orgId)
-      : tenantsQuery.eq("tenant_org_id", "__none__");
-  } else if (auth.siteIds !== null) {
-    tenantsQuery = tenantsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
+  let tenantsQuery = null;
+  if (includeRevenue) {
+    tenantsQuery = db.from("tenants").select("site_id, monthly_revenue").eq("active", true);
+    if (auth.orgType === "isp") {
+      tenantsQuery = auth.orgId
+        ? tenantsQuery.eq("tenant_org_id", auth.orgId)
+        : tenantsQuery.eq("tenant_org_id", "__none__");
+    } else if (auth.siteIds !== null) {
+      tenantsQuery = tenantsQuery.in("site_id", auth.siteIds.length ? auth.siteIds : ["__none__"]);
+    }
   }
 
-  const [{ data: alerts }, { data: tenants }] = await Promise.all([alertsQuery, tenantsQuery]);
+  const [{ data: alerts }, { data: tenants } = {}] = await Promise.all([
+    alertsQuery,
+    tenantsQuery || Promise.resolve({ data: [] }),
+  ]);
 
   const upCount = sites.filter((s) => s.status === "up").length;
   const downCount = sites.filter((s) => s.status === "down").length;
@@ -74,19 +102,22 @@ async function loadExecutive(auth, prefetchedSites) {
     overall_uptime_pct: +((upCount / Math.max(sites.length, 1)) * 100).toFixed(1),
     active_alerts: (alerts || []).length,
     critical_alerts: (alerts || []).filter((a) => a.severity === "critical").length,
-    total_tenants: (tenants || []).length,
-    monthly_revenue: totalRevenue,
+    total_tenants: includeRevenue ? (tenants || []).length : null,
+    monthly_revenue: includeRevenue ? totalRevenue : null,
   };
 }
 
 async function loadAlerts(auth, filters = {}) {
   const { site_id, severity, type, active, limit = 100 } = filters;
 
-  let query = db
-    .from("alerts")
-    .select("*")
-    .order("triggered_at", { ascending: false })
-    .limit(parseInt(limit, 10));
+  let query = scopeAlertTypes(
+    db
+      .from("alerts")
+      .select("*")
+      .order("triggered_at", { ascending: false })
+      .limit(parseInt(limit, 10)),
+    auth
+  );
 
   if (auth.siteIds !== null) {
     if (auth.siteIds.length === 0) return [];
@@ -214,12 +245,15 @@ async function loadOverview(auth) {
   const scope = cache.scopeKey(auth);
   // Sites first so executive reuses the same rows instead of re-reading them.
   const sites = await cache.cached(`sites|${scope}`, () => loadSites(auth));
+  const canSeeEnvironment = rbac.hasModule(auth, "environment");
   const [executive, alerts, flood] = await Promise.all([
     cache.cached(`exec|${scope}`, () => loadExecutive(auth, sites.value)),
     cache.cached(alertKey(auth, { active: true, limit: 8 }), () =>
       loadAlerts(auth, { active: true, limit: 8 })
     ),
-    cache.cached(`flood|${scope}`, () => loadFloodRisk(auth)),
+    canSeeEnvironment
+      ? cache.cached(`flood|${scope}`, () => loadFloodRisk(auth))
+      : Promise.resolve({ value: [] }),
   ]);
 
   return {
@@ -258,7 +292,7 @@ async function loadEnvironment(auth, siteId) {
       humidity: humidity.data || [],
       water_level: waterLevel.data || [],
     },
-    latest: latest.value,
+    latest: filterLatestByCategory(latest.value, auth),
     alerts: alerts.value,
     flood: flood[0] || null,
   };
@@ -272,5 +306,6 @@ module.exports = {
   loadFloodRisk,
   loadOverview,
   loadEnvironment,
+  filterLatestByCategory,
   alertKey,
 };

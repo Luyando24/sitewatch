@@ -13,7 +13,7 @@ const STATUS_CONFIG = {
 };
 
 export default function Sites() {
-  const { isIsp } = useAuth();
+  const { isIsp, can } = useAuth();
   const { data, isLoading } = useSitesQuery();
   const sites = data || [];
   const [filter, setFilter] = useState("all");
@@ -56,12 +56,14 @@ export default function Sites() {
               {f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
-          <button onClick={() => setCreating(true)} className="btn-primary text-xs px-3 py-1.5 ml-1">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-            </svg>
-            New tower
-          </button>
+          {can("manageSites") && (
+            <button onClick={() => setCreating(true)} className="btn-primary text-xs px-3 py-1.5 ml-1">
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              New tower
+            </button>
+          )}
         </div>
       </div>
 

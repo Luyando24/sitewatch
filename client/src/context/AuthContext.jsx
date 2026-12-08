@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { clearQueryCache } from "../lib/queryClient";
+import {
+  capabilitiesFor,
+  modulesFor,
+  roleDescription,
+  roleLabel,
+} from "../lib/roles";
 
 const AuthContext = createContext(null);
 
 const ADMIN_ROLES = ["admin", "super_admin"];
-const ASSISTANT_ROLES = ["admin", "super_admin", "vendor", "isp", "org_admin"];
 
 function roleFromUser(suUser) {
   const meta = suUser?.app_metadata || {};
@@ -30,15 +35,6 @@ function mapSession(session) {
     token: session.access_token,
   };
 }
-
-const ROLE_LABELS = {
-  super_admin: "Platform Owner",
-  admin: "Administrator",
-  vendor: "Tower Operator",
-  isp: "ISP Operator",
-  org_admin: "Organization Admin",
-  operator: "Operator",
-};
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -113,9 +109,17 @@ export function AuthProvider({ children }) {
   const isVendor = user?.role === "vendor";
   const isIsp = user?.role === "isp";
   const isOrgAdmin = user?.role === "org_admin";
-  // Tenant operators manage their own organization's staff and alert routing;
-  // platform-wide directories stay with the platform administrators.
-  const canManageUsers = isAdmin || isOrgAdmin || isVendor || isIsp;
+
+  // What this role may see and do comes from the shared catalog, the same one
+  // the API enforces. The client uses it for menus and guards; the server is
+  // still the authority on every request.
+  const modules = modulesFor(user?.role);
+  const capabilities = capabilitiesFor(user?.role);
+  const can = (capability) => Boolean(capabilities[capability]);
+  const hasModule = (module) => modules.includes(module);
+
+  const canManageUsers = can("manageUsers");
+  const canManageAlertRouting = can("manageAlertRouting");
 
   return (
     <AuthContext.Provider
@@ -130,8 +134,14 @@ export function AuthProvider({ children }) {
         isIsp,
         isOrgAdmin,
         canManageUsers,
-        isAssistant: ASSISTANT_ROLES.includes(user?.role),
-        roleLabel: ROLE_LABELS[user?.role] || "Operator",
+        canManageAlertRouting,
+        isAssistant: can("useAssistant"),
+        modules,
+        capabilities,
+        can,
+        hasModule,
+        roleLabel: roleLabel(user?.role),
+        roleDescription: roleDescription(user?.role),
         orgName: user?.orgName || null,
       }}
     >

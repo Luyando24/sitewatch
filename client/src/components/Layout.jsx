@@ -2,20 +2,21 @@ import { Outlet, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../hooks/useSocket";
 import { alertLabel } from "../lib/labels";
+import { alertModuleForType } from "../lib/roles";
 import { playAlertTone, unlockAudio } from "../lib/sound";
 import { useState, useEffect } from "react";
 
 const NAV = [
-  { to: "/dashboard",              label: "Overview",     group: "Monitoring" },
-  { to: "/dashboard/sites",        label: "Sites",        group: "Monitoring" },
-  { to: "/dashboard/power",        label: "Power",        group: "Monitoring" },
-  { to: "/dashboard/fuel",         label: "Fuel & Gen",   group: "Monitoring" },
-  { to: "/dashboard/security",     label: "Security",     group: "Monitoring" },
-  { to: "/dashboard/cctv",         label: "CCTV",         group: "Monitoring" },
-  { to: "/dashboard/environment",  label: "Environment",  group: "Monitoring" },
-  { to: "/dashboard/intelligence", label: "Intelligence", group: "Analysis" },
-  { to: "/dashboard/commercial",   label: "Commercial",   group: "Analysis" },
-  { to: "/dashboard/reports",      label: "Reports",      group: "Analysis" },
+  { to: "/dashboard",              label: "Overview",     group: "Monitoring", module: "overview" },
+  { to: "/dashboard/sites",        label: "Sites",        group: "Monitoring", module: "sites" },
+  { to: "/dashboard/power",        label: "Power",        group: "Monitoring", module: "power" },
+  { to: "/dashboard/fuel",         label: "Fuel & Gen",   group: "Monitoring", module: "fuel" },
+  { to: "/dashboard/security",     label: "Security",     group: "Monitoring", module: "security" },
+  { to: "/dashboard/cctv",         label: "CCTV",         group: "Monitoring", module: "cctv" },
+  { to: "/dashboard/environment",  label: "Environment",  group: "Monitoring", module: "environment" },
+  { to: "/dashboard/intelligence", label: "Intelligence", group: "Analysis",   module: "intelligence" },
+  { to: "/dashboard/commercial",   label: "Commercial",   group: "Analysis",   module: "commercial" },
+  { to: "/dashboard/reports",      label: "Reports",      group: "Analysis",   module: "reports" },
 ];
 
 const getIcon = (label) => {
@@ -127,7 +128,17 @@ const getIcon = (label) => {
 };
 
 export default function Layout() {
-  const { user, logout, isAdmin, isIsp, isAssistant, canManageUsers, roleLabel, orgName } = useAuth();
+  const {
+    user,
+    logout,
+    isAdmin,
+    isIsp,
+    canManageUsers,
+    canManageAlertRouting,
+    hasModule,
+    roleLabel,
+    orgName,
+  } = useAuth();
   const navigate = useNavigate();
   const { connected, on } = useSocket();
   const [alertCount, setAlertCount] = useState(0);
@@ -152,7 +163,7 @@ export default function Layout() {
   };
 
   const navGroups = [];
-  NAV.filter((item) => item.to !== "/dashboard/intelligence" || isAssistant).forEach((item) => {
+  NAV.filter((item) => hasModule(item.module)).forEach((item) => {
     const entry = {
       ...item,
       display: isIsp && item.to === "/dashboard/sites" ? "My Towers" : item.label,
@@ -163,15 +174,17 @@ export default function Layout() {
   });
 
   useEffect(() => {
-    // Show toast on new critical alerts
+    // Show toast on new critical alerts, but only for channels this role can
+    // open — a field technician has no business seeing intrusion toasts.
     on("alert", (alert) => {
-      if (alert.severity === "critical" || alert.severity === "high") {
-        const toastId = Date.now();
-        setToasts((prev) => [...prev.slice(-3), { ...alert, id: toastId }]);
-        setAlertCount((c) => c + 1);
-        playAlertTone(alert.severity);
-        setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toastId)), 10000);
-      }
+      if (alert.severity !== "critical" && alert.severity !== "high") return;
+      const section = alertModuleForType(alert.type);
+      if (section && !hasModule(section)) return;
+      const toastId = Date.now();
+      setToasts((prev) => [...prev.slice(-3), { ...alert, id: toastId }]);
+      setAlertCount((c) => c + 1);
+      playAlertTone(alert.severity);
+      setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toastId)), 10000);
     });
   }, []);
 
@@ -249,26 +262,30 @@ export default function Layout() {
           </div>
         ))}
 
-        {canManageUsers && (
+        {(canManageUsers || canManageAlertRouting) && (
           <div className="mt-4 pt-3 border-t border-slate-100">
             <p className="px-3 pb-1.5 text-[11px] font-medium text-slate-400">Administration</p>
             <div className="space-y-0.5">
-              <NavLink
-                to="/dashboard/users"
-                onClick={closeSidebar}
-                className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-              >
-                <span className="flex-shrink-0 leading-none">{getIcon("Users")}</span>
-                <span>Users & roles</span>
-              </NavLink>
-              <NavLink
-                to="/dashboard/alert-routing"
-                onClick={closeSidebar}
-                className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-              >
-                <span className="flex-shrink-0 leading-none">{getIcon("Alert routing")}</span>
-                <span>Alert routing</span>
-              </NavLink>
+              {canManageUsers && (
+                <NavLink
+                  to="/dashboard/users"
+                  onClick={closeSidebar}
+                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                >
+                  <span className="flex-shrink-0 leading-none">{getIcon("Users")}</span>
+                  <span>Users & roles</span>
+                </NavLink>
+              )}
+              {canManageAlertRouting && (
+                <NavLink
+                  to="/dashboard/alert-routing"
+                  onClick={closeSidebar}
+                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                >
+                  <span className="flex-shrink-0 leading-none">{getIcon("Alert routing")}</span>
+                  <span>Alert routing</span>
+                </NavLink>
+              )}
               {isAdmin && (
                 <>
                   <NavLink

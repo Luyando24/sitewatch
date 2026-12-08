@@ -76,21 +76,21 @@ function AdminRoute({ children }) {
   return children;
 }
 
-function AssistantRoute({ children }) {
-  const { user, loading, isAssistant } = useAuth();
+function ModuleRoute({ module, children }) {
+  const { user, loading, hasModule } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
   if (user.approvalStatus === "pending") return <Navigate to="/dashboard" replace />;
-  if (!isAssistant) return <Navigate to="/dashboard" replace />;
+  if (!hasModule(module)) return <Navigate to="/dashboard" replace />;
   return children;
 }
 
-function UserManagerRoute({ children }) {
-  const { user, loading, canManageUsers } = useAuth();
+function CapabilityRoute({ capability, children }) {
+  const { user, loading, can } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
   if (user.approvalStatus === "pending") return <Navigate to="/dashboard" replace />;
-  if (!canManageUsers) return <Navigate to="/dashboard" replace />;
+  if (!can(capability)) return <Navigate to="/dashboard" replace />;
   return children;
 }
 
@@ -108,23 +108,23 @@ export default function App() {
           {/* Standalone app window (opens in its own tab) */}
           <Route
             path="/dashboard/intelligence"
-            element={<AssistantRoute><Assistant /></AssistantRoute>}
+            element={<ModuleRoute module="intelligence"><Assistant /></ModuleRoute>}
           />
 
           {/* Protected app */}
           <Route path="/dashboard" element={<PrivateRoute><Layout /></PrivateRoute>}>
             <Route index element={<Dashboard />} />
-            <Route path="sites" element={<Sites />} />
-            <Route path="sites/:id" element={<SiteDetail />} />
-            <Route path="power" element={<Power />} />
-            <Route path="fuel" element={<Fuel />} />
-            <Route path="security" element={<Security />} />
-            <Route path="cctv" element={<Cctv />} />
-            <Route path="environment" element={<Environment />} />
-            <Route path="commercial" element={<Commercial />} />
-            <Route path="reports" element={<Reports />} />
-            <Route path="users" element={<UserManagerRoute><Users /></UserManagerRoute>} />
-            <Route path="alert-routing" element={<UserManagerRoute><AlertRouting /></UserManagerRoute>} />
+            <Route path="sites" element={<ModuleRoute module="sites"><Sites /></ModuleRoute>} />
+            <Route path="sites/:id" element={<ModuleRoute module="sites"><SiteDetail /></ModuleRoute>} />
+            <Route path="power" element={<ModuleRoute module="power"><Power /></ModuleRoute>} />
+            <Route path="fuel" element={<ModuleRoute module="fuel"><Fuel /></ModuleRoute>} />
+            <Route path="security" element={<ModuleRoute module="security"><Security /></ModuleRoute>} />
+            <Route path="cctv" element={<ModuleRoute module="cctv"><Cctv /></ModuleRoute>} />
+            <Route path="environment" element={<ModuleRoute module="environment"><Environment /></ModuleRoute>} />
+            <Route path="commercial" element={<ModuleRoute module="commercial"><Commercial /></ModuleRoute>} />
+            <Route path="reports" element={<ModuleRoute module="reports"><Reports /></ModuleRoute>} />
+            <Route path="users" element={<CapabilityRoute capability="manageUsers"><Users /></CapabilityRoute>} />
+            <Route path="alert-routing" element={<CapabilityRoute capability="manageAlertRouting"><AlertRouting /></CapabilityRoute>} />
             <Route path="orgs" element={<AdminRoute><Organizations /></AdminRoute>} />
             <Route path="system" element={<AdminRoute><SystemSettings /></AdminRoute>} />
             <Route path="control-center" element={<AdminRoute><ControlCenter /></AdminRoute>} />

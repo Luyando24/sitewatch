@@ -162,10 +162,14 @@ async function orgExists(orgId) {
 
 const siteWithOwner = "*, owner:organizations!owner_org_id(name, type)";
 
-// POST /api/sites — register a tower. Every role may create one; ownership is
-// forced to the caller's organization except for platform admins, who choose.
+// POST /api/sites — register a tower. Roles with the manageSites capability may
+// create one; ownership is forced to the caller's organization except for
+// platform admins, who choose.
 router.post("/", requireAuth, async (req, res) => {
   try {
+    if (!req.auth.capabilities?.manageSites) {
+      return res.status(403).json({ error: "Your role cannot register towers" });
+    }
     const body = req.body || {};
     const parsed = validateSiteInput(body, { requireName: true });
     if (parsed.error) return res.status(400).json({ error: parsed.error });
@@ -252,6 +256,9 @@ router.patch("/:id", requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
     if (!canAccessSite(req.auth, id)) return res.status(403).json({ error: "Forbidden" });
+    if (!req.auth.capabilities?.manageSites) {
+      return res.status(403).json({ error: "Your role cannot edit towers" });
+    }
 
     const body = req.body || {};
 

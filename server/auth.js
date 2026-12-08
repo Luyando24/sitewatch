@@ -1,18 +1,26 @@
 /**
  * Auth + tenant scoping.
- * Roles live in Supabase app_metadata (server-controlled).
- *   super_admin         : the platform owner — sees every tower on the platform
+ * Roles live in Supabase app_metadata (server-controlled). What each role may
+ * see and do comes from the shared role catalog (server/lib/rbac.js), which
+ * also drives the client sidebar and route guards.
+ *
+ * Scope:
+ *   super_admin         : the platform owner — every tower on the platform
  *   admin / operator    : their own organization's towers; the platform
  *                         organization when no org is attached
  *   vendor              : towers the organization owns (sites.owner_org_id)
  *   isp                 : towers where the organization holds active tenancy
  *   org_admin           : scoped the same way as the organization type it manages
+ *   noc / field_tech /
+ *   security_analyst /
+ *   commercial_analyst /
+ *   viewer              : scoped to the towers visible to their organization
  */
 const db = require("./db");
 const crypto = require("crypto");
+const rbac = require("./lib/rbac");
 
 const ADMIN_ROLES = ["admin", "super_admin"];
-const PLATFORM_SCOPED_ROLES = ["admin", "super_admin", "operator"];
 
 const PLATFORM_ORG_TTL_MS = 60 * 1000;
 let platformOrgCache = { id: null, at: 0 };
@@ -97,17 +105,15 @@ async function scopedSiteIds(orgId, orgType) {
 async function allowedSiteIds(role, orgId, orgType) {
   if (role === "super_admin") return null;
 
-  if (PLATFORM_SCOPED_ROLES.includes(role)) {
+  const scope = rbac.roleMeta(role)?.scope || "org";
+
+  if (scope === "platform") {
     if (orgId) return scopedSiteIds(orgId, orgType);
     const platformId = await platformOrgId();
     return platformId ? ownedSiteIds(platformId) : [];
   }
 
-  if (role === "vendor") return scopedSiteIds(orgId, "vendor");
-  if (role === "isp") return scopedSiteIds(orgId, "isp");
-  if (role === "org_admin") return scopedSiteIds(orgId, orgType);
-
-  return [];
+  return scopedSiteIds(orgId, orgType);
 }
 
 // Revenue masking by role is gone with cross-org visibility: an administrator
@@ -143,6 +149,9 @@ async function authenticateToken(token) {
     approvalStatus,
     siteIds,
     isAdmin: ADMIN_ROLES.includes(role),
+    modules: rbac.modulesFor(role),
+    categories: rbac.categoriesFor(role),
+    capabilities: rbac.capabilitiesFor(role),
   };
 
   tokenCache.set(key, { auth, at: Date.now() });
@@ -185,6 +194,25 @@ function requireRole(...roles) {
   };
 }
 
+// Deny a caller whose role does not include any of the named modules.
+function requireModule(...modules) {
+  return (req, res, next) => {
+    if (!req.auth || !modules.some((module) => req.auth.modules?.includes(module))) {
+      return res.status(403).json({ error: "Your role does not have access to this area" });
+    }
+    next();
+  };
+}
+
+function requireCapability(capability) {
+  return (req, res, next) => {
+    if (!req.auth?.capabilities?.[capability]) {
+      return res.status(403).json({ error: "Your role cannot perform this action" });
+    }
+    next();
+  };
+}
+
 function canAccessSite(auth, siteId) {
   if (!auth) return false;
   return auth.siteIds === null || auth.siteIds.includes(siteId);
@@ -200,5 +228,7 @@ module.exports = {
   authenticateToken,
   requireAuth,
   requireRole,
+  requireModule,
+  requireCapability,
   canAccessSite,
 };

@@ -70,7 +70,7 @@ function relayCctvFrame(socket, payload = {}) {
     cctvLastFrame.delete(siteId);
   }
 
-  socket.to(`site:${siteId}`).to(ALL_SITES_ROOM).emit("cctv:frame", frame);
+  socket.to(`site:${siteId}:cctv`).to(ALL_SITES_ROOM).emit("cctv:frame", frame);
 }
 
 io.on("connection", async (socket) => {
@@ -85,7 +85,15 @@ io.on("connection", async (socket) => {
         if (auth.siteIds === null) {
           socket.join(ALL_SITES_ROOM);
         } else {
-          (auth.siteIds || []).forEach((id) => socket.join(`site:${id}`));
+          const categories = auth.categories || [];
+          const canWatchCctv = (auth.modules || []).includes("cctv");
+          (auth.siteIds || []).forEach((id) => {
+            socket.join(`site:${id}`);
+            // Live readings and alerts are routed by category so a role only
+            // receives the sensor streams its modules cover.
+            categories.forEach((cat) => socket.join(`site:${id}:cat:${cat}`));
+            if (canWatchCctv) socket.join(`site:${id}:cctv`);
+          });
         }
       }
     } catch (err) {
@@ -97,6 +105,7 @@ io.on("connection", async (socket) => {
   socket.on("cctv:request", ({ siteId } = {}) => {
     const auth = socket.data.auth;
     if (!auth || !siteId || !canAccessSite(auth, siteId)) return;
+    if (!(auth.modules || []).includes("cctv")) return;
     const frame = cctvLastFrame.get(siteId);
     if (frame && Date.now() - frame.at < 10_000) socket.emit("cctv:frame", frame);
   });

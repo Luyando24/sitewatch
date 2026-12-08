@@ -17,4 +17,15 @@ function emitToSite(io, siteId, siteEvent, payload, { platformRoom = true } = {}
   target.emit(siteEvent, payload);
 }
 
-module.exports = { emitToSite, ALL_SITES_ROOM };
+// Reading and alert events are delivered per monitoring category so a role can
+// never receive a channel it cannot open. Sockets join `site:<id>:cat:<cat>`
+// for the categories their role allows (index.js); the platform room still
+// receives everything for the platform owner.
+function emitToSiteCategory(io, siteId, category, siteEvent, payload, { platformRoom = true } = {}) {
+  if (!io) return;
+  let target = io.to(`site:${siteId}:cat:${category}`);
+  if (platformRoom) target = target.to(ALL_SITES_ROOM);
+  target.emit(siteEvent, payload);
+}
+
+module.exports = { emitToSite, emitToSiteCategory, ALL_SITES_ROOM };

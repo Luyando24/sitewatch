@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../hooks/useSocket";
 import AnimatedNumber from "../hooks/useAnimatedNumber";
 import { useOverviewQuery, usePredictiveQuery, qk } from "../hooks/queries";
@@ -35,6 +36,7 @@ export default function Dashboard() {
   const { data: predictive = [] } = usePredictiveQuery();
   const queryClient = useQueryClient();
   const { on, connected } = useSocket();
+  const { can, hasModule } = useAuth();
 
   const exec = data?.executive;
   const sites = data?.sites || [];
@@ -145,12 +147,14 @@ export default function Dashboard() {
             <p className="text-[11px] text-amber-600 mt-1">Could not refresh — showing the last data received</p>
           )}
         </div>
-        <Link to="/dashboard/reports" className="btn-secondary text-xs flex items-center self-start sm:self-auto">
-          <svg className="w-4 h-4 mr-1 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-          </svg>
-          Full report
-        </Link>
+        {hasModule("reports") && (
+          <Link to="/dashboard/reports" className="btn-secondary text-xs flex items-center self-start sm:self-auto">
+            <svg className="w-4 h-4 mr-1 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+            </svg>
+            Full report
+          </Link>
+        )}
       </div>
 
       {/* KPI row */}
@@ -171,11 +175,13 @@ export default function Dashboard() {
           tone={critical > 0 ? "danger" : undefined}
           sub={`${critical} critical`}
         />
-        <KPICard
-          label="Monthly revenue"
-          value={`ZMW ${((exec?.monthly_revenue || 0) / 1000).toFixed(0)}K`}
-          sub={`${exec?.total_tenants || 0} tenants`}
-        />
+        {can("viewRevenue") && (
+          <KPICard
+            label="Monthly revenue"
+            value={`ZMW ${((exec?.monthly_revenue || 0) / 1000).toFixed(0)}K`}
+            sub={`${exec?.total_tenants || 0} tenants`}
+          />
+        )}
       </div>
 
       {/* Fleet ring + sites table */}
@@ -260,6 +266,7 @@ export default function Dashboard() {
       </div>
 
       {/* Flood risk */}
+      {hasModule("environment") && (
       <div className="card">
         <div className="card-header">
           <div>
@@ -313,13 +320,16 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+      )}
 
       {/* Alerts + predictive */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="card lg:col-span-2">
           <div className="card-header">
             <h3 className="card-title">Active alerts</h3>
-            <Link to="/dashboard/reports" className="text-xs text-slate-500 hover:text-slate-900">All alerts</Link>
+            {hasModule("reports") && (
+              <Link to="/dashboard/reports" className="text-xs text-slate-500 hover:text-slate-900">All alerts</Link>
+            )}
           </div>
           <div className="divide-y divide-slate-100">
             {alerts.length === 0 && (
@@ -334,9 +344,11 @@ export default function Dashboard() {
                   </p>
                   <p className="text-xs text-slate-500 truncate mt-0.5">{tidyMessage(a.message)}</p>
                 </div>
-                <button onClick={() => acknowledgeAlert(a.id)} className="text-xs text-slate-500 hover:text-slate-900 flex-shrink-0">
-                  Ack
-                </button>
+                {can("acknowledgeAlerts") && (
+                  <button onClick={() => acknowledgeAlert(a.id)} className="text-xs text-slate-500 hover:text-slate-900 flex-shrink-0">
+                    Ack
+                  </button>
+                )}
               </div>
             ))}
           </div>

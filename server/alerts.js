@@ -3,7 +3,7 @@
  * Emits alerts via the io socket for immediate frontend notification.
  */
 const db = require("./db");
-const { emitToSite, ALL_SITES_ROOM } = require("./broadcast");
+const { emitToSiteCategory, ALL_SITES_ROOM } = require("./broadcast");
 const { sendAlertEmail } = require("./notifications");
 const { alertGroup } = require("./lib/alert-groups");
 
@@ -218,7 +218,9 @@ async function raiseAlert(io, alert) {
 
     console.log(`🚨 [${alert.site_id}] ${alert.severity.toUpperCase()} alert: ${alert.message}`);
     if (io) {
-      emitToSite(io, alert.site_id, "alert", data, { platformRoom: false });
+      const group = alertGroup(alert.type);
+      const category = group === "weather" ? "environment" : group;
+      if (category) emitToSiteCategory(io, alert.site_id, category, "alert", data, { platformRoom: false });
     }
     alertAudience(alert.site_id, alert.type)
       .then((audience) => {

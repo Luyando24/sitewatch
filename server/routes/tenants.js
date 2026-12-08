@@ -1,6 +1,6 @@
 const express = require("express");
 const db = require("../db");
-const { requireAuth, canAccessSite } = require("../auth");
+const { requireAuth, requireModule, canAccessSite } = require("../auth");
 const router = express.Router();
 
 // Apply role-based tenancy scope.
@@ -19,7 +19,7 @@ function scopeTenantQuery(query, auth) {
 }
 
 // GET /api/tenants — tenants visible to the caller, with optional site filter
-router.get("/", requireAuth, async (req, res) => {
+router.get("/", requireAuth, requireModule("commercial"), async (req, res) => {
   try {
     const { site_id } = req.query;
     if (site_id && !canAccessSite(req.auth, site_id)) {
@@ -41,7 +41,7 @@ router.get("/", requireAuth, async (req, res) => {
 });
 
 // GET /api/tenants/utilization — tenancy ratio per visible site
-router.get("/utilization", requireAuth, async (req, res) => {
+router.get("/utilization", requireAuth, requireModule("commercial"), async (req, res) => {
   try {
     const { auth } = req;
 
@@ -84,7 +84,7 @@ router.get("/utilization", requireAuth, async (req, res) => {
 });
 
 // GET /api/tenants/revenue — revenue per visible site
-router.get("/revenue", requireAuth, async (req, res) => {
+router.get("/revenue", requireAuth, requireModule("commercial"), async (req, res) => {
   try {
     let query = db
       .from("tenants")

@@ -3,8 +3,9 @@ const db = require("../db");
 const cache = require("../cache");
 const screens = require("../screens");
 const { checkThresholds } = require("../alerts");
-const { requireAuth, canAccessSite } = require("../auth");
-const { emitToSite } = require("../broadcast");
+const { requireAuth, canAccessSite, requireModule } = require("../auth");
+const rbac = require("../lib/rbac");
+const { emitToSite, emitToSiteCategory } = require("../broadcast");
 const settings = require("../lib/settings");
 const { authenticateDevice, touchDevice } = require("../lib/devices");
 const { parsePayload } = require("../lib/ingest");
@@ -32,7 +33,7 @@ function allowDevice(deviceId) {
 }
 
 // GET /api/readings — historical readings with filters
-router.get("/", requireAuth, async (req, res) => {
+router.get("/", requireAuth, requireModule("sites"), async (req, res) => {
   try {
     const { site_id, category, metric, from, to, limit = 500 } = req.query;
 
@@ -40,11 +41,22 @@ router.get("/", requireAuth, async (req, res) => {
       return res.status(403).json({ error: "Forbidden" });
     }
 
+    // Reading categories follow the modules a role may see: a field technician
+    // never reads security rows even though they can open the tower.
+    if (!rbac.hasAllCategories(req.auth)) {
+      const allowed = req.auth.categories || [];
+      if (category && !allowed.includes(category)) return res.json([]);
+    }
+
     let query = db.from("readings").select("*").order("timestamp", { ascending: false }).limit(parseInt(limit));
 
     if (req.auth.siteIds !== null) {
       if (req.auth.siteIds.length === 0) return res.json([]);
       query = query.in("site_id", req.auth.siteIds);
+    }
+    if (!rbac.hasAllCategories(req.auth)) {
+      const allowed = req.auth.categories || [];
+      query = query.in("category", allowed.length ? allowed : ["__none__"]);
     }
     if (site_id) query = query.eq("site_id", site_id);
     if (category) query = query.eq("category", category);
@@ -61,7 +73,7 @@ router.get("/", requireAuth, async (req, res) => {
 });
 
 // GET /api/readings/latest — latest reading per metric for a site
-router.get("/latest", requireAuth, async (req, res) => {
+router.get("/latest", requireAuth, requireModule("sites"), async (req, res) => {
   try {
     const { site_id } = req.query;
     if (!site_id) return res.status(400).json({ error: "site_id required" });
@@ -73,14 +85,14 @@ router.get("/latest", requireAuth, async (req, res) => {
     }
     const result = await cache.cached(key, () => screens.loadLatest(site_id));
     cache.timing(res, result);
-    res.json(result.value);
+    res.json(screens.filterLatestByCategory(result.value, req.auth));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 // GET /api/readings/flood-risk — current flood assessment per accessible site
-router.get("/flood-risk", requireAuth, async (req, res) => {
+router.get("/flood-risk", requireAuth, requireModule("environment"), async (req, res) => {
   try {
     if (req.auth.siteIds !== null && req.auth.siteIds.length === 0) return res.json([]);
 
@@ -97,7 +109,7 @@ router.get("/flood-risk", requireAuth, async (req, res) => {
 });
 
 // GET /api/readings/power-source-timeline — power switching history
-router.get("/power-source-timeline", requireAuth, async (req, res) => {
+router.get("/power-source-timeline", requireAuth, requireModule("power"), async (req, res) => {
   try {
     const { site_id, from, to } = req.query;
     if (!site_id) return res.status(400).json({ error: "site_id required" });
@@ -135,7 +147,7 @@ router.get("/power-source-timeline", requireAuth, async (req, res) => {
 });
 
 // GET /api/readings/power-utilization — % time on each source
-router.get("/power-utilization", requireAuth, async (req, res) => {
+router.get("/power-utilization", requireAuth, requireModule("power"), async (req, res) => {
   try {
     const { site_id, period = "weekly" } = req.query;
     if (!site_id) return res.status(400).json({ error: "site_id required" });
@@ -238,7 +250,7 @@ router.post("/submit", async (req, res) => {
       await checkThresholds(io, siteId, reading.category, reading.metric, reading.value);
 
       // ── Push live reading to scoped WebSocket clients ────────────────────
-      if (io) emitToSite(io, siteId, "reading", { siteId, ...reading });
+      if (io) emitToSiteCategory(io, siteId, reading.category, "reading", { siteId, ...reading });
 
       // ── Update site status ────────────────────────────────────────────────
       // Generator is tied to grid: grid, solar and generator all keep the
