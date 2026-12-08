@@ -10,6 +10,35 @@ const ONLINE_MS = 3 * 60 * 1000;
 const STALE_MS = 30 * 60 * 1000;
 const POLL_MS = 30 * 1000;
 
+// Per-device host/control settings are UI-only for now, so they live in the
+// browser keyed by device id rather than in the devices table.
+const PREFS_KEY = "sw360_device_prefs";
+const COMPUTERS = [
+  { id: "gateway", label: "SiteWatch Gateway (on-site PC)", short: "Gateway" },
+  { id: "edge", label: "Tower edge node", short: "Edge node" },
+  { id: "relay", label: "Cloud relay", short: "Cloud relay" },
+  { id: "custom", label: "Custom host", short: "Custom" },
+];
+const KEY_RE = /^swd_[A-Za-z0-9_-]{6,}$/;
+const FIELD =
+  "text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300";
+
+function readPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writePrefs(prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* storage unavailable — keep settings in memory only */
+  }
+}
+
 function timeAgo(iso, now = Date.now()) {
   if (!iso) return "never";
   const diff = now - new Date(iso).getTime();
@@ -32,6 +61,12 @@ function connectivity(device, now) {
   return { label: "Offline", lamp: "bg-red-500", tone: "text-red-600" };
 }
 
+function controlState(raw) {
+  if (raw === "restarting") return { label: "Restarting", tone: "text-sky-700 bg-sky-50 border-sky-100" };
+  if (raw === "paused") return { label: "Paused", tone: "text-amber-700 bg-amber-50 border-amber-100" };
+  return { label: "Running", tone: "text-emerald-700 bg-emerald-50 border-emerald-100" };
+}
+
 export default function SiteDevicesCard({ siteId }) {
   const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,6 +76,24 @@ export default function SiteDevicesCard({ siteId }) {
   const [issued, setIssued] = useState(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+
+  const [prefs, setPrefs] = useState(readPrefs);
+  const [openId, setOpenId] = useState(null);
+  const [editor, setEditor] = useState({ name: "", computer: "gateway", ip: "", keyInput: "" });
+  const [flash, setFlash] = useState(false);
+
+  const flashSaved = () => {
+    setFlash(true);
+    setTimeout(() => setFlash(false), 2000);
+  };
+
+  const patchPrefs = useCallback((id, patch) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [id]: { ...(prev[id] || {}), ...patch } };
+      writePrefs(next);
+      return next;
+    });
+  }, []);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -113,11 +166,71 @@ export default function SiteDevicesCard({ siteId }) {
       const rotated = await api.rotateDeviceKey(device.id);
       setIssued(rotated);
       setCopied(false);
+      patchPrefs(rotated.device.id, { keyMask: undefined });
       setDevices((prev) => prev.map((d) => (d.id === rotated.device.id ? rotated.device : d)));
     } catch (err) {
       setError(err.message || "Could not rotate the key");
     } finally {
       setBusy(null);
+    }
+  };
+
+  const openDevice = (device) => {
+    if (openId === device.id) {
+      setOpenId(null);
+      return;
+    }
+    const p = prefs[device.id] || {};
+    setOpenId(device.id);
+    setEditor({
+      name: device.name,
+      computer: p.computer || "gateway",
+      ip: p.ip || "",
+      keyInput: "",
+    });
+    setFlash(false);
+    setError(null);
+  };
+
+  // Name is persisted to the server; computer/IP are UI-only for now.
+  const saveDetails = async (device) => {
+    const trimmed = editor.name.trim();
+    if (trimmed.length < 2) {
+      setError("Device name must be at least 2 characters");
+      return;
+    }
+    setBusy(device.id);
+    setError(null);
+    try {
+      if (trimmed !== device.name) {
+        const updated = await api.updateDevice(device.id, { name: trimmed });
+        setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      }
+      patchPrefs(device.id, { computer: editor.computer, ip: editor.ip.trim() });
+      flashSaved();
+    } catch (err) {
+      setError(err.message || "Could not save device");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const linkKey = (device) => {
+    const key = editor.keyInput.trim();
+    if (!KEY_RE.test(key)) {
+      setError("That doesn't look like a device key (expected swd_…)");
+      return;
+    }
+    setError(null);
+    patchPrefs(device.id, { keyMask: `${key.slice(0, 8)}…` });
+    setEditor((f) => ({ ...f, keyInput: "" }));
+    flashSaved();
+  };
+
+  const runControl = (device, next) => {
+    patchPrefs(device.id, { control: next });
+    if (next === "restarting") {
+      setTimeout(() => patchPrefs(device.id, { control: "running" }), 2200);
     }
   };
 
@@ -179,37 +292,179 @@ export default function SiteDevicesCard({ siteId }) {
         ) : (
           <div className="divide-y divide-slate-100 -mx-5 border-y border-slate-100">
             {devices.map((device) => {
+              const pref = prefs[device.id] || {};
               const state = connectivity(device, now);
+              const rawControl = pref.control || (device.active ? "running" : "paused");
+              const ctl = controlState(rawControl);
+              const keyMask = pref.keyMask || `${device.key_prefix}…`;
+              const isOpen = openId === device.id;
+              const working = busy === device.id;
               return (
-                <div key={device.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-slate-900 flex items-center gap-2">
-                      <span className={`status-lamp ${state.lamp}`} />
-                      {device.name}
-                      <span className={`text-[11px] font-normal ${state.tone}`}>{state.label}</span>
-                    </p>
-                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                      {device.key_prefix}… · last report {timeAgo(device.last_seen_at, now)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                <div key={device.id} className="px-5 py-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium text-slate-900 flex items-center gap-2 flex-wrap">
+                        <span className={`status-lamp ${state.lamp}`} />
+                        {device.name}
+                        <span className={`text-[11px] font-normal ${state.tone}`}>{state.label}</span>
+                        <span className={`text-[10px] font-normal px-1.5 py-0.5 rounded border ${ctl.tone}`}>
+                          {ctl.label}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 font-mono mt-0.5 break-all">
+                        {device.key_prefix}…{pref.ip ? ` · ${pref.ip}` : ""} · last report {timeAgo(device.last_seen_at, now)}
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => toggleDevice(device)}
-                      disabled={busy === device.id}
-                      className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
+                      onClick={() => openDevice(device)}
+                      aria-expanded={isOpen}
+                      className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1 self-start sm:self-auto flex-shrink-0"
                     >
-                      {device.active ? "Disable" : "Enable"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => rotateDevice(device)}
-                      disabled={busy === device.id}
-                      className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
-                    >
-                      {busy === device.id ? "Working..." : "Rotate key"}
+                      {isOpen ? "Close" : "Manage"}
+                      <svg
+                        className={`w-3 h-3 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                      </svg>
                     </button>
                   </div>
+
+                  {isOpen && (
+                    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-4">
+                      {/* Details */}
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-500">Device</p>
+                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <label className="flex flex-col gap-1 min-w-0">
+                            <span className="text-[11px] text-slate-500">Name</span>
+                            <input
+                              type="text"
+                              value={editor.name}
+                              onChange={(e) => setEditor((f) => ({ ...f, name: e.target.value }))}
+                              maxLength={60}
+                              className={FIELD}
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 min-w-0">
+                            <span className="text-[11px] text-slate-500">Computer</span>
+                            <select
+                              value={editor.computer}
+                              onChange={(e) => setEditor((f) => ({ ...f, computer: e.target.value }))}
+                              className={FIELD}
+                            >
+                              {COMPUTERS.map((c) => (
+                                <option key={c.id} value={c.id}>{c.label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 min-w-0">
+                            <span className="text-[11px] text-slate-500">IP address</span>
+                            <input
+                              type="text"
+                              value={editor.ip}
+                              onChange={(e) => setEditor((f) => ({ ...f, ip: e.target.value }))}
+                              placeholder="192.168.1.50"
+                              className={FIELD}
+                            />
+                          </label>
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => saveDetails(device)}
+                            disabled={working}
+                            className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50"
+                          >
+                            {working ? "Saving..." : "Save changes"}
+                          </button>
+                          {flash && <span className="text-[11px] text-emerald-700">Saved</span>}
+                        </div>
+                      </div>
+
+                      {/* Key */}
+                      <div className="pt-3 border-t border-slate-200">
+                        <p className="text-[11px] font-medium text-slate-500">Device key</p>
+                        <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={editor.keyInput}
+                            onChange={(e) => setEditor((f) => ({ ...f, keyInput: e.target.value }))}
+                            placeholder="Paste an existing key (swd_…)"
+                            className={`${FIELD} flex-1 min-w-0 font-mono`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => linkKey(device)}
+                            className="btn-secondary text-xs px-3 py-1.5 flex-shrink-0"
+                          >
+                            Link key
+                          </button>
+                        </div>
+                        <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
+                          <span className="text-[11px] font-mono text-slate-500 break-all">Current: {keyMask}</span>
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleDevice(device)}
+                              disabled={working}
+                              className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
+                            >
+                              {device.active ? "Disable" : "Enable"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rotateDevice(device)}
+                              disabled={working}
+                              className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
+                            >
+                              Rotate key
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Control */}
+                      <div className="pt-3 border-t border-slate-200">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[11px] font-medium text-slate-500">Power control</p>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded border ${ctl.tone}`}>{ctl.label}</span>
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => runControl(device, "running")}
+                            disabled={rawControl === "running"}
+                            className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
+                          >
+                            Start
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => runControl(device, "restarting")}
+                            disabled={rawControl === "restarting"}
+                            className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
+                          >
+                            Restart
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => runControl(device, "paused")}
+                            disabled={rawControl === "paused"}
+                            className="btn-secondary text-xs px-3 py-1.5 disabled:opacity-50"
+                          >
+                            Pause
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-2">Simulated until a device agent is connected.</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
